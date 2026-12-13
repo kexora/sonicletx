@@ -46,3 +46,7 @@
 -dontwarn javax.annotation.**
 -dontwarn org.checkerframework.**
 -dontwarn com.google.errorprone.annotations.**
+
+# 10. AndroidX Core SplashScreen (Preserve compat & API 31+ splash hooks in R8 full mode)
+-keep class androidx.core.splashscreen.** { *; }
+-dontwarn androidx.core.splashscreen.**

@@ -64,9 +64,9 @@
     <string name="radio_connect_toggle_label">Connect Radio</string>
     <string name="radio_connected_status">Connected</string>
     <string name="radio_disconnected_status">Disconnected</string>
-    <string name="radio_disconnected_title">Radio is Disconnected</string>
-    <string name="radio_disconnected_subtitle">Turn on Connect Radio to listen</string>
-    <string name="radio_connect_button">Connect Radio</string>
+    <string name="radio_disconnected_title">Radio is Off</string>
+    <string name="radio_disconnected_subtitle">Turn on Radio above to listen live</string>
+    <string name="radio_connect_button">Turn On Radio</string>
 
     <!-- Compatibility Strings for Legacy Web Preview -->
     <string name="web_preview_unable_open_external">Unable to open external link</string>

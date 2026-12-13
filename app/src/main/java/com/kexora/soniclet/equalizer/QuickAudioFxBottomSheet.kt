@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kexora.soniclet.player.MusicUiState
 import com.kexora.soniclet.player.MusicViewModel
+import com.kexora.soniclet.ui.components.common.SonicletSlimSlider
+import com.kexora.soniclet.ui.components.common.SonicletSlimSwitch
 
 private val QUICK_REVERB_PRESETS = listOf(
     0.toShort() to "None",
@@ -82,11 +85,13 @@ fun QuickAudioFxBottomSheet(
         ).count { it }
     }
 
+    val isDarkSheet = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        scrimColor = Color.Black.copy(alpha = if (isDarkSheet) 0.70f else 0.55f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = null
     ) {
@@ -143,7 +148,7 @@ fun QuickAudioFxBottomSheet(
                                     .size(8.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (activeEffectsCount > 0) Color(0xFF00E676)
+                                        if (activeEffectsCount > 0) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                     )
                             )
@@ -257,17 +262,12 @@ fun QuickAudioFxBottomSheet(
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = if (uiState.isEqEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                         )
-                        Switch(
+                        SonicletSlimSwitch(
                             checked = uiState.isEqEnabled,
                             onCheckedChange = { isChecked ->
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 viewModel.setEqEnabled(isChecked)
-                            },
-                            modifier = Modifier.height(24.dp),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.primary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primaryContainer
-                            )
+                            }
                         )
                     }
                 }
@@ -557,7 +557,7 @@ fun QuickAudioFxBottomSheet(
                             )
                         }
 
-                        Switch(
+                        SonicletSlimSwitch(
                             checked = uiState.isReverbEnabled,
                             onCheckedChange = { isChecked ->
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -565,12 +565,7 @@ fun QuickAudioFxBottomSheet(
                                 if (isChecked && uiState.reverbPreset == 0.toShort()) {
                                     viewModel.setReverbPreset(2.toShort()) // Medium room default
                                 }
-                            },
-                            modifier = Modifier.height(24.dp),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.secondary,
-                                checkedTrackColor = MaterialTheme.colorScheme.secondaryContainer
-                            )
+                            }
                         )
                     }
 
@@ -806,14 +801,9 @@ private fun SmartSliderRow(
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                 )
-                Switch(
+                SonicletSlimSwitch(
                     checked = enabled,
-                    onCheckedChange = onToggle,
-                    modifier = Modifier.height(24.dp),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.primary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primaryContainer
-                    )
+                    onCheckedChange = onToggle
                 )
             }
         }
@@ -823,18 +813,11 @@ private fun SmartSliderRow(
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
-            Slider(
+            SonicletSlimSlider(
                 value = value.coerceIn(valueRange.start, valueRange.endInclusive),
                 onValueChange = onValueChange,
                 valueRange = valueRange,
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp)
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

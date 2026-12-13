@@ -59,18 +59,22 @@ fun SonicletTheme(
         BackgroundMetrics.DEFAULT_LIGHT
     }
 
-    // Smart Accent Contrast Logic:
-    // - In Light Mode, clamp high-luminance accents (Yellow, Cyan, Mint, White) to HSL lightness <= 0.42f
-    //   for >= 4.5:1 text/icon readability on light surfaces while keeping primaryContainer vibrant.
-    // - In Dark Mode, preserve vivid accents and lift pitch-dark/achromatic values so they pop on OLED.
+    // Perceptual Luminance Accent Safety Guard (ColorUtils.calculateLuminance):
+    // - Dark Mode: lifts dark/monochrome accents (lum < 0.40) to HSL lightness >= 0.64f (or #E8ECEA on monochrome).
+    // - Light Mode: darkens bright/pale accents (lum > 0.34) to HSL lightness <= 0.42f for >= 4.5:1 text/pill contrast.
     val resolvedPrimary = ensureThemeAccentContrast(rawAccent, isDark = isEffectiveDark)
-    val onPrimaryColor = if (resolvedPrimary.luminance() > 0.42f) ContrastDarkInk else Color.White
+    val resolvedPrimaryLum = ColorUtils.calculateLuminance(resolvedPrimary.toArgb())
+    val onPrimaryColor = if (isEffectiveDark) {
+        if (resolvedPrimaryLum > 0.45) ContrastDarkInk else Color.White
+    } else {
+        if (resolvedPrimaryLum > 0.48) ContrastLightModeInk else Color.White
+    }
 
     val colorScheme = if (isEffectiveDark) {
         darkColorScheme(
             primary = resolvedPrimary,
             onPrimary = onPrimaryColor,
-            primaryContainer = rawAccent.copy(alpha = 0.20f),
+            primaryContainer = resolvedPrimary.copy(alpha = 0.20f),
             onPrimaryContainer = DarkOnSurface,
             secondary = resolvedPrimary,
             onSecondary = onPrimaryColor,
@@ -94,7 +98,7 @@ fun SonicletTheme(
         lightColorScheme(
             primary = resolvedPrimary,
             onPrimary = onPrimaryColor,
-            primaryContainer = rawAccent.copy(alpha = 0.16f),
+            primaryContainer = resolvedPrimary.copy(alpha = 0.14f),
             onPrimaryContainer = LightOnSurface,
             secondary = resolvedPrimary,
             onSecondary = onPrimaryColor,
@@ -148,44 +152,110 @@ fun SonicletTheme(
 }
 
 /**
- * Guarantees WCAG-grade accent readability across both Dark Mode and Light Mode.
- * - Light Mode: if rawAccent.luminance() > 0.50f (e.g., Yellow #FFD600, Cyan, Mint, White),
- *   clamps HSL lightness <= 0.42f (yielding rich amber/gold #B58500 for Yellow, deep teal for Cyan, etc.).
- * - Dark Mode: preserves vivid accents and lifts overly dark or near-black extracted tones.
+ * Perceptual Luminance Accent Safety Guard across both OLED Dark Mode and Crisp Light Mode.
+ * - Dark Mode: whenever luminance < 0.40 (dark maroon, brown, navy, grey, monochrome), lifts HSL
+ *   lightness >= 0.64f (boosting saturation slightly if chromatic, or #E8ECEA on monochrome covers)
+ *   so active icons, titles, sliders, and pills ALWAYS pop crisply on #060807.
+ * - Light Mode: whenever luminance > 0.34 (Yellow, Cyan, Pastel Pink, Light Green, White),
+ *   darkens HSL lightness <= 0.42f so primary text on #F7F8FA and white onPrimary labels stay sharp.
  */
 fun ensureThemeAccentContrast(
     color: Color,
     isDark: Boolean,
-    fallbackAccent: Color = Color(0xFF00E676)
+    fallbackAccent: Color = DarkMonochromeAccentFallback
 ): Color {
-    val lum = color.luminance()
+    val rawArgb = color.toArgb()
+    val lum = ColorUtils.calculateLuminance(rawArgb)
     val hsl = FloatArray(3)
-    ColorUtils.colorToHSL(color.toArgb(), hsl)
+    ColorUtils.colorToHSL(rawArgb, hsl)
+    val saturation = hsl[1]
 
     return if (isDark) {
-        if (hsl[2] < 0.20f && hsl[1] < 0.20f) {
-            fallbackAccent
-        } else if (lum < 0.22f || hsl[2] < 0.48f) {
-            hsl[1] = hsl[1].coerceIn(0.65f, 1.0f)
-            hsl[2] = hsl[2].coerceIn(0.56f, 0.72f)
-            Color(ColorUtils.HSLToColor(hsl))
-        } else {
-            color
-        }
-    } else {
-        if (lum > 0.50f) {
-            if (hsl[1] < 0.08f) {
-                // Pure white / near-white accent in Light Mode -> crisp slate charcoal
-                Color(0xFF1E293B)
+        if (lum < 0.40) {
+            if (saturation < 0.14f) {
+                // Monochrome / grey / near-black cover -> crisp #E8ECEA
+                fallbackAccent
             } else {
-                // Clamp lightness <= 0.42f for >= 4.5:1 contrast on light surfaces (e.g., Yellow -> rich amber)
-                hsl[1] = hsl[1].coerceIn(0.72f, 1.0f)
-                hsl[2] = minOf(hsl[2], 0.42f).coerceAtLeast(0.32f)
-                Color(ColorUtils.HSLToColor(hsl))
+                hsl[1] = (saturation * 1.12f).coerceIn(0.56f, 0.96f)
+                hsl[2] = hsl[2].coerceAtLeast(0.64f).coerceAtMost(0.80f)
+                var candidate = ColorUtils.HSLToColor(hsl)
+                var blend = 0.16f
+                while (blend <= 0.72f && ColorUtils.calculateLuminance(candidate) < 0.40) {
+                    candidate = ColorUtils.blendARGB(candidate, android.graphics.Color.WHITE, blend)
+                    blend += 0.14f
+                }
+                Color(candidate)
             }
         } else {
             color
         }
+    } else {
+        if (lum > 0.34) {
+            if (saturation < 0.10f) {
+                // Pure white / pale grey accent in Light Mode -> crisp ink slate
+                Color(0xFF1E242B)
+            } else {
+                hsl[1] = saturation.coerceIn(0.70f, 1.0f)
+                hsl[2] = minOf(hsl[2], 0.42f).coerceAtLeast(0.28f)
+                var candidate = ColorUtils.HSLToColor(hsl)
+                while (hsl[2] > 0.24f && ColorUtils.calculateLuminance(candidate) > 0.34) {
+                    hsl[2] -= 0.03f
+                    candidate = ColorUtils.HSLToColor(hsl)
+                }
+                Color(candidate)
+            }
+        } else {
+            color
+        }
+    }
+}
+
+/**
+ * Guaranteed High-Contrast Palette Guard for immersive dark players (Now Playing & Drive Mode).
+ * Guarantees perceptual luminance >= 0.48 (or crisp Color.White on dark/monochrome covers) so
+ * active highlights, seekbars, and primary Play/Pause buttons with #0A0C0B icons NEVER dim out.
+ */
+fun computeSafeNowPlayingAccent(
+    rawColor: Color,
+    fallbackAccent: Color = Color.White
+): Color {
+    val rawArgb = rawColor.toArgb()
+    val rawLum = ColorUtils.calculateLuminance(rawArgb)
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(rawArgb, hsl)
+    val saturation = hsl[1]
+
+    // Pure monochrome / grey / pitch-black artwork -> crisp pure white
+    if (saturation < 0.14f) {
+        return if (rawLum >= 0.80) rawColor else fallbackAccent
+    }
+
+    if (rawLum >= 0.48) {
+        return rawColor
+    }
+
+    // Lift chromatic HSL lightness while keeping hue vibrant
+    val liftedHsl = floatArrayOf(
+        hsl[0],
+        (saturation * 1.10f).coerceIn(0.50f, 0.94f),
+        hsl[2].coerceAtLeast(0.70f)
+    )
+    var candidateArgb = ColorUtils.HSLToColor(liftedHsl)
+    if (ColorUtils.calculateLuminance(candidateArgb) >= 0.48) {
+        return Color(candidateArgb)
+    }
+
+    // For naturally lower-luminance hues (deep blue, indigo, red), blend smoothly toward white
+    var blendRatio = 0.18f
+    while (blendRatio <= 0.88f && ColorUtils.calculateLuminance(candidateArgb) < 0.48) {
+        candidateArgb = ColorUtils.blendARGB(candidateArgb, android.graphics.Color.WHITE, blendRatio)
+        blendRatio += 0.14f
+    }
+
+    return if (ColorUtils.calculateLuminance(candidateArgb) >= 0.48) {
+        Color(candidateArgb)
+    } else {
+        fallbackAccent
     }
 }
 

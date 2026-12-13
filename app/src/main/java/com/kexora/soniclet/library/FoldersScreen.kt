@@ -816,17 +816,17 @@ private fun ModernFolderListRow(
 
                 if (isRecordingFolder || isHiddenFolder) {
                     Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = if (isRecordingFolder) Color(0xFF10B981).copy(alpha = 0.15f) else Color(0xFF6366F1).copy(alpha = 0.15f)
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (isRecordingFolder) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
-                            text = if (isRecordingFolder) "🎙️ Rec" else "🔒 Hidden",
+                            text = if (isRecordingFolder) "Rec" else "Hidden",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = if (isRecordingFolder) Color(0xFF10B981) else Color(0xFF6366F1),
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            color = if (isRecordingFolder) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }

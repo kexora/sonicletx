@@ -52,10 +52,12 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,16 +71,11 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -95,13 +92,17 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.kexora.soniclet.database.Song
 import com.kexora.soniclet.ui.components.common.FadingMarqueeText
+import com.kexora.soniclet.ui.components.common.SonicletSlimSlider
 import com.kexora.soniclet.ui.components.player.FallbackAlbumArt
+import com.kexora.soniclet.ui.theme.NowPlayingBackdropBase
+import com.kexora.soniclet.ui.theme.NowPlayingPlayIconDark
+import com.kexora.soniclet.ui.theme.computeSafeNowPlayingAccent
 import com.kexora.soniclet.utils.CompatBlurTransformation
 import com.kexora.soniclet.utils.SmartTitleCleaner
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-private val DriveBackdropBase = Color(0xFF060807)
+private val DriveBackdropBase = NowPlayingBackdropBase
 
 /**
  * Distraction-free modern Car Mode (Drive Mode) for Soniclet.
@@ -151,9 +152,24 @@ fun DriveMode(
         }
     }
 
+    val rawAccentSource = if (uiState.isKariModeEnabled) {
+        (uiState.kariVibrantColor ?: uiState.kariDominantColor)?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val safeAccentTarget = remember(rawAccentSource) {
+        computeSafeNowPlayingAccent(rawAccentSource, fallbackAccent = Color.White)
+    }
+    val safeAccent by animateColorAsState(
+        targetValue = safeAccentTarget,
+        animationSpec = tween(360),
+        label = "drive_safe_accent"
+    )
+
     val isFavorite = song != null && uiState.favoriteSongIds.contains(song.id)
     var dragAccumulator by remember { mutableFloatStateOf(0f) }
 
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -183,7 +199,7 @@ fun DriveMode(
             .testTag("drive_mode_root")
     ) {
         // 1. Opaque Ambient Blurred Artwork Backdrop
-        DriveAmbientBackdrop(song = song, isPlaying = isPlaying)
+        DriveAmbientBackdrop(song = song, isPlaying = isPlaying, safeAccent = safeAccent)
 
         // 2. Main Foreground Layout
         Column(
@@ -194,6 +210,7 @@ fun DriveMode(
         ) {
             DriveTopBar(
                 queueCounter = queueCounter,
+                safeAccent = safeAccent,
                 onExit = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onDismiss()
@@ -207,6 +224,7 @@ fun DriveMode(
                         isPlaying = isPlaying,
                         isFavorite = isFavorite,
                         isShuffle = uiState.isShuffleEnabled,
+                        safeAccent = safeAccent,
                         currentPositionMs = currentPositionMs,
                         totalDuration = totalDuration,
                         onPlayPause = {
@@ -240,6 +258,7 @@ fun DriveMode(
                         isPlaying = isPlaying,
                         isFavorite = isFavorite,
                         isShuffle = uiState.isShuffleEnabled,
+                        safeAccent = safeAccent,
                         currentPositionMs = currentPositionMs,
                         totalDuration = totalDuration,
                         onPlayPause = {
@@ -270,6 +289,7 @@ fun DriveMode(
                 }
             } else {
                 DriveEmptyState(
+                    safeAccent = safeAccent,
                     onBack = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onDismiss()
@@ -290,9 +310,9 @@ fun DriveMode(
                 .padding(top = 64.dp)
         ) {
             Surface(
-                color = Color(0xFF0E1411).copy(alpha = 0.92f),
+                color = Color(0xFF101312).copy(alpha = 0.94f),
                 shape = CircleShape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                border = null,
                 shadowElevation = 10.dp
             ) {
                 Row(
@@ -307,7 +327,7 @@ fun DriveMode(
                             Icons.Rounded.SkipNext
                         },
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = safeAccent,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
@@ -322,14 +342,14 @@ fun DriveMode(
             }
         }
     }
+    }
 }
 
 @Composable
-private fun DriveAmbientBackdrop(song: Song?, isPlaying: Boolean) {
+private fun DriveAmbientBackdrop(song: Song?, isPlaying: Boolean, safeAccent: Color) {
     val context = LocalContext.current
-    val primaryColor = MaterialTheme.colorScheme.primary
     val glowAlpha by animateFloatAsState(
-        targetValue = if (isPlaying) 0.22f else 0.10f,
+        targetValue = if (isPlaying) 0.20f else 0.10f,
         animationSpec = tween(500),
         label = "drive_glow_alpha"
     )
@@ -363,11 +383,19 @@ private fun DriveAmbientBackdrop(song: Song?, isPlaying: Boolean) {
             )
         }
 
-        // Rich dark contrast scrim (0.78f opacity) so controls remain ultra-legible day & night
+        // Smooth vertical dark contrast scrim (0.72f top -> 0.88f bottom)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(DriveBackdropBase.copy(alpha = 0.78f))
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.00f to DriveBackdropBase.copy(alpha = 0.72f),
+                            0.50f to DriveBackdropBase.copy(alpha = 0.80f),
+                            1.00f to DriveBackdropBase.copy(alpha = 0.88f)
+                        )
+                    )
+                )
         )
 
         // Soft accent aura centered behind the artwork
@@ -377,7 +405,7 @@ private fun DriveAmbientBackdrop(song: Song?, isPlaying: Boolean) {
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            primaryColor.copy(alpha = glowAlpha),
+                            safeAccent.copy(alpha = glowAlpha),
                             Color.Transparent
                         ),
                         radius = 850f
@@ -390,6 +418,7 @@ private fun DriveAmbientBackdrop(song: Song?, isPlaying: Boolean) {
 @Composable
 private fun DriveTopBar(
     queueCounter: String,
+    safeAccent: Color,
     onExit: () -> Unit
 ) {
     Row(
@@ -399,11 +428,11 @@ private fun DriveTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Left: Drive Mode status pill + queue counter
+        // Left: Borderless Drive Mode status pill + queue counter
         Surface(
             shape = CircleShape,
-            color = Color.White.copy(alpha = 0.08f),
-            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.10f)),
+            color = Color.White.copy(alpha = 0.10f),
+            border = null,
             modifier = Modifier.height(38.dp)
         ) {
             Row(
@@ -414,7 +443,7 @@ private fun DriveTopBar(
                 Icon(
                     imageVector = Icons.Rounded.DirectionsCar,
                     contentDescription = "Drive Mode active",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = safeAccent,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
@@ -426,31 +455,25 @@ private fun DriveTopBar(
                     color = Color.White
                 )
                 if (queueCounter.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size(4.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.35f))
-                    )
                     Text(
-                        text = queueCounter,
+                        text = "• $queueCounter",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = Color.White.copy(alpha = 0.72f)
+                        color = Color.White.copy(alpha = 0.76f)
                     )
                 }
             }
         }
 
-        // Right: Clean Exit pill button
+        // Right: Borderless Exit pill button
         Surface(
             onClick = onExit,
             shape = CircleShape,
-            color = Color.White.copy(alpha = 0.12f),
-            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
+            color = Color.White.copy(alpha = 0.14f),
+            border = null,
             modifier = Modifier
                 .height(38.dp)
                 .testTag("drive_mode_exit_button")
@@ -485,6 +508,7 @@ private fun DrivePortraitContent(
     isPlaying: Boolean,
     isFavorite: Boolean,
     isShuffle: Boolean,
+    safeAccent: Color,
     currentPositionMs: Long,
     totalDuration: Long,
     onPlayPause: () -> Unit,
@@ -505,7 +529,7 @@ private fun DrivePortraitContent(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
@@ -515,10 +539,11 @@ private fun DrivePortraitContent(
         DriveArtworkCard(
             song = song,
             isPlaying = isPlaying,
+            safeAccent = safeAccent,
             size = 196.dp
         )
 
-        // 2-Line Track Info Only (Zero album/folder noise)
+        // 2-Line Track Info Only
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -543,23 +568,25 @@ private fun DrivePortraitContent(
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Medium
                 ),
-                color = Color.White.copy(alpha = 0.72f),
+                color = Color.White.copy(alpha = 0.76f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
         }
 
-        // Custom Smooth Pill Seekbar (Zero thumbs or dots)
+        // Sleek Slim Pill Seekbar (SonicletSlimSlider)
         DrivePillSeekbar(
             currentPositionMs = currentPositionMs,
             totalDurationMs = totalDuration,
+            safeAccent = safeAccent,
             onSeek = onSeek
         )
 
         // Oversized Primary Transport Controls
         DrivePrimaryControls(
             isPlaying = isPlaying,
+            safeAccent = safeAccent,
             onPrevious = onPrevious,
             onPlayPause = onPlayPause,
             onNext = onNext
@@ -569,6 +596,7 @@ private fun DrivePortraitContent(
         DriveSecondaryPillBar(
             isFavorite = isFavorite,
             isShuffle = isShuffle,
+            safeAccent = safeAccent,
             onToggleFavorite = onToggleFavorite,
             onToggleShuffle = onToggleShuffle
         )
@@ -577,11 +605,11 @@ private fun DrivePortraitContent(
         Text(
             text = "Swipe anywhere to change song",
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 0.3.sp
             ),
-            color = Color.White.copy(alpha = 0.42f),
+            color = Color.White.copy(alpha = 0.56f),
             modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
         )
     }
@@ -593,6 +621,7 @@ private fun DriveLandscapeContent(
     isPlaying: Boolean,
     isFavorite: Boolean,
     isShuffle: Boolean,
+    safeAccent: Color,
     currentPositionMs: Long,
     totalDuration: Long,
     onPlayPause: () -> Unit,
@@ -628,13 +657,14 @@ private fun DriveLandscapeContent(
             DriveArtworkCard(
                 song = song,
                 isPlaying = isPlaying,
+                safeAccent = safeAccent,
                 size = 172.dp
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "Swipe anywhere to change song",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = Color.White.copy(alpha = 0.42f),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                color = Color.White.copy(alpha = 0.56f),
                 textAlign = TextAlign.Center
             )
         }
@@ -664,7 +694,7 @@ private fun DriveLandscapeContent(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium
                     ),
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = Color.White.copy(alpha = 0.76f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -673,11 +703,13 @@ private fun DriveLandscapeContent(
             DrivePillSeekbar(
                 currentPositionMs = currentPositionMs,
                 totalDurationMs = totalDuration,
+                safeAccent = safeAccent,
                 onSeek = onSeek
             )
 
             DrivePrimaryControls(
                 isPlaying = isPlaying,
+                safeAccent = safeAccent,
                 onPrevious = onPrevious,
                 onPlayPause = onPlayPause,
                 onNext = onNext
@@ -686,6 +718,7 @@ private fun DriveLandscapeContent(
             DriveSecondaryPillBar(
                 isFavorite = isFavorite,
                 isShuffle = isShuffle,
+                safeAccent = safeAccent,
                 onToggleFavorite = onToggleFavorite,
                 onToggleShuffle = onToggleShuffle
             )
@@ -697,6 +730,7 @@ private fun DriveLandscapeContent(
 private fun DriveArtworkCard(
     song: Song,
     isPlaying: Boolean,
+    safeAccent: Color,
     size: Dp
 ) {
     val context = LocalContext.current
@@ -709,21 +743,21 @@ private fun DriveArtworkCard(
         label = "drive_art_scale"
     )
 
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(22.dp)
 
     Box(
         modifier = Modifier
             .size(size)
             .scale(artScale)
             .shadow(
-                elevation = if (isPlaying) 24.dp else 10.dp,
+                elevation = if (isPlaying) 20.dp else 10.dp,
                 shape = shape,
                 ambientColor = Color.Black,
-                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                spotColor = safeAccent.copy(alpha = 0.35f)
             )
             .clip(shape)
-            .background(Color(0xFF141917))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+            .background(Color(0xFF141817))
+            .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape),
         contentAlignment = Alignment.Center
     ) {
         SubcomposeAsyncImage(
@@ -744,109 +778,50 @@ private fun DriveArtworkCard(
 private fun DrivePillSeekbar(
     currentPositionMs: Long,
     totalDurationMs: Long,
+    safeAccent: Color,
     onSeek: (Long) -> Unit
 ) {
     var isDragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
-    var barWidthPx by remember { mutableFloatStateOf(1f) }
+    var dragPositionMs by remember { mutableFloatStateOf(0f) }
 
-    val playbackFraction = remember(currentPositionMs, totalDurationMs) {
-        if (totalDurationMs > 0L) {
-            (currentPositionMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-    }
-    val displayFraction = if (isDragging) dragFraction else playbackFraction
+    val safeDuration = totalDurationMs.coerceAtLeast(1L)
     val displayPositionMs = if (isDragging) {
-        (dragFraction * totalDurationMs).toLong().coerceIn(0L, totalDurationMs)
+        dragPositionMs.toLong().coerceIn(0L, safeDuration)
     } else {
-        currentPositionMs.coerceIn(0L, totalDurationMs.coerceAtLeast(0L))
+        currentPositionMs.coerceIn(0L, safeDuration)
     }
-
-    val activeColor = MaterialTheme.colorScheme.primary
-    val trackColor = Color.White.copy(alpha = 0.14f)
+    val sliderValue = if (isDragging) {
+        dragPositionMs.coerceIn(0f, safeDuration.toFloat())
+    } else {
+        currentPositionMs.coerceIn(0L, safeDuration).toFloat()
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("drive_mode_seekbar")
     ) {
-        // Generous 36.dp vertical touch hitbox around the 10.dp sleek pill bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(totalDurationMs) {
-                    detectTapGestures { offset ->
-                        if (totalDurationMs > 0L) {
-                            val frac = (offset.x / barWidthPx).coerceIn(0f, 1f)
-                            onSeek((frac * totalDurationMs).toLong())
-                        }
-                    }
-                }
-                .pointerInput(totalDurationMs) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            if (totalDurationMs > 0L) {
-                                isDragging = true
-                                dragFraction = (offset.x / barWidthPx).coerceIn(0f, 1f)
-                            }
-                        },
-                        onDragEnd = {
-                            if (isDragging && totalDurationMs > 0L) {
-                                onSeek((dragFraction * totalDurationMs).toLong())
-                            }
-                            isDragging = false
-                        },
-                        onDragCancel = { isDragging = false },
-                        onHorizontalDrag = { change, _ ->
-                            if (totalDurationMs > 0L) {
-                                change.consume()
-                                dragFraction = (change.position.x / barWidthPx).coerceIn(0f, 1f)
-                            }
-                        }
-                    )
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-            ) {
-                val radius = CornerRadius(size.height / 2f, size.height / 2f)
-                // Inactive track
-                drawRoundRect(
-                    color = trackColor,
-                    topLeft = Offset.Zero,
-                    size = size,
-                    cornerRadius = radius
-                )
-                val fillWidth = (size.width * displayFraction).coerceAtLeast(
-                    if (displayFraction > 0f) size.height else 0f
-                )
-                if (fillWidth > 0f) {
-                    // Subtle accent glow
-                    drawRoundRect(
-                        color = activeColor.copy(alpha = 0.28f),
-                        topLeft = Offset(0f, -2.dp.toPx()),
-                        size = Size(fillWidth, size.height + 4.dp.toPx()),
-                        cornerRadius = CornerRadius((size.height + 4.dp.toPx()) / 2f)
-                    )
-                    // Active progress fill
-                    drawRoundRect(
-                        color = activeColor,
-                        topLeft = Offset.Zero,
-                        size = Size(fillWidth, size.height),
-                        cornerRadius = radius
-                    )
-                }
-            }
-        }
+        SonicletSlimSlider(
+            value = sliderValue,
+            onValueChange = { nextMs -> dragPositionMs = nextMs },
+            valueRange = 0f..safeDuration.toFloat(),
+            enabled = totalDurationMs > 0L,
+            onDraggingChange = { isDragging = it },
+            onValueChangeFinished = {
+                onSeek(dragPositionMs.toLong().coerceIn(0L, totalDurationMs.coerceAtLeast(0L)))
+            },
+            activeTrackColor = safeAccent,
+            inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+            thumbColor = safeAccent,
+            thumbRingColor = null,
+            trackHeight = 6.dp,
+            thumbDiameter = 17.dp,
+            draggingThumbDiameter = 21.dp,
+            touchHeight = 38.dp
+        )
 
-        // Clean tabular timestamps
+        Spacer(modifier = Modifier.height(4.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
@@ -855,10 +830,10 @@ private fun DrivePillSeekbar(
                 text = formatDriveTime(displayPositionMs),
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Medium,
                     fontFeatureSettings = "tnum"
                 ),
-                color = Color.White.copy(alpha = 0.78f)
+                color = if (isDragging) safeAccent else Color.White.copy(alpha = 0.76f)
             )
             Text(
                 text = formatDriveTime(totalDurationMs),
@@ -867,7 +842,7 @@ private fun DrivePillSeekbar(
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum"
                 ),
-                color = Color.White.copy(alpha = 0.58f)
+                color = Color.White.copy(alpha = 0.76f)
             )
         }
     }
@@ -876,6 +851,7 @@ private fun DrivePillSeekbar(
 @Composable
 private fun DrivePrimaryControls(
     isPlaying: Boolean,
+    safeAccent: Color,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit
@@ -894,12 +870,12 @@ private fun DrivePrimaryControls(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 76.dp Circular Previous
+        // 76.dp Borderless Circular Previous
         Surface(
             onClick = onPrevious,
             shape = CircleShape,
             color = Color.White.copy(alpha = 0.10f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            border = null,
             modifier = Modifier
                 .size(76.dp)
                 .testTag("drive_mode_prev_button")
@@ -914,17 +890,17 @@ private fun DrivePrimaryControls(
             }
         }
 
-        // Giant 92.dp Morphing Play/Pause
+        // Giant 92.dp High-Contrast Morphing Play/Pause
         Surface(
             onClick = onPlayPause,
             shape = RoundedCornerShape(playCornerRadius),
-            color = MaterialTheme.colorScheme.primary,
+            color = safeAccent,
             modifier = Modifier
                 .size(92.dp)
                 .shadow(
                     elevation = 16.dp,
                     shape = RoundedCornerShape(playCornerRadius),
-                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    spotColor = safeAccent.copy(alpha = 0.45f)
                 )
                 .testTag("drive_mode_play_pause_button")
         ) {
@@ -932,7 +908,7 @@ private fun DrivePrimaryControls(
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = NowPlayingPlayIconDark,
                     modifier = Modifier
                         .size(44.dp)
                         .then(if (!isPlaying) Modifier.padding(start = 3.dp) else Modifier)
@@ -940,12 +916,12 @@ private fun DrivePrimaryControls(
             }
         }
 
-        // 76.dp Circular Next
+        // 76.dp Borderless Circular Next
         Surface(
             onClick = onNext,
             shape = CircleShape,
             color = Color.White.copy(alpha = 0.10f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+            border = null,
             modifier = Modifier
                 .size(76.dp)
                 .testTag("drive_mode_next_button")
@@ -966,20 +942,14 @@ private fun DrivePrimaryControls(
 private fun DriveSecondaryPillBar(
     isFavorite: Boolean,
     isShuffle: Boolean,
+    safeAccent: Color,
     onToggleFavorite: () -> Unit,
     onToggleShuffle: () -> Unit
 ) {
-    val primary = MaterialTheme.colorScheme.primary
-
     val favBg by animateColorAsState(
-        targetValue = if (isFavorite) primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+        targetValue = if (isFavorite) safeAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f),
         animationSpec = tween(200),
         label = "drive_fav_bg"
-    )
-    val favBorder by animateColorAsState(
-        targetValue = if (isFavorite) primary.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
-        animationSpec = tween(200),
-        label = "drive_fav_border"
     )
     val favScale by animateFloatAsState(
         targetValue = if (isFavorite) 1.12f else 1.0f,
@@ -989,28 +959,22 @@ private fun DriveSecondaryPillBar(
         ),
         label = "drive_fav_scale"
     )
-
     val shuffleBg by animateColorAsState(
-        targetValue = if (isShuffle) primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+        targetValue = if (isShuffle) safeAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f),
         animationSpec = tween(200),
         label = "drive_shuffle_bg"
-    )
-    val shuffleBorder by animateColorAsState(
-        targetValue = if (isShuffle) primary.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
-        animationSpec = tween(200),
-        label = "drive_shuffle_border"
     )
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Favorite Pill
+        // Borderless Favorite Pill
         Surface(
             onClick = onToggleFavorite,
             shape = CircleShape,
             color = favBg,
-            border = BorderStroke(1.dp, favBorder),
+            border = null,
             modifier = Modifier
                 .weight(1f)
                 .height(48.dp)
@@ -1024,7 +988,7 @@ private fun DriveSecondaryPillBar(
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                    tint = if (isFavorite) primary else Color.White.copy(alpha = 0.85f),
+                    tint = if (isFavorite) safeAccent else Color.White,
                     modifier = Modifier
                         .size(20.dp)
                         .scale(favScale)
@@ -1036,17 +1000,17 @@ private fun DriveSecondaryPillBar(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     ),
-                    color = if (isFavorite) primary else Color.White.copy(alpha = 0.90f)
+                    color = if (isFavorite) safeAccent else Color.White
                 )
             }
         }
 
-        // Shuffle Pill
+        // Borderless Shuffle Pill
         Surface(
             onClick = onToggleShuffle,
             shape = CircleShape,
             color = shuffleBg,
-            border = BorderStroke(1.dp, shuffleBorder),
+            border = null,
             modifier = Modifier
                 .weight(1f)
                 .height(48.dp)
@@ -1060,7 +1024,7 @@ private fun DriveSecondaryPillBar(
                 Icon(
                     imageVector = Icons.Rounded.Shuffle,
                     contentDescription = if (isShuffle) "Turn off shuffle" else "Turn on shuffle",
-                    tint = if (isShuffle) primary else Color.White.copy(alpha = 0.85f),
+                    tint = if (isShuffle) safeAccent else Color.White,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1070,7 +1034,7 @@ private fun DriveSecondaryPillBar(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     ),
-                    color = if (isShuffle) primary else Color.White.copy(alpha = 0.90f)
+                    color = if (isShuffle) safeAccent else Color.White
                 )
             }
         }
@@ -1079,6 +1043,7 @@ private fun DriveSecondaryPillBar(
 
 @Composable
 private fun DriveEmptyState(
+    safeAccent: Color,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1093,13 +1058,13 @@ private fun DriveEmptyState(
             modifier = Modifier
                 .size(84.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                .background(safeAccent.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Rounded.MusicNote,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = safeAccent,
                 modifier = Modifier.size(40.dp)
             )
         }
@@ -1117,7 +1082,7 @@ private fun DriveEmptyState(
         Text(
             text = "Pick a song from your library to use Drive Mode",
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
-            color = Color.White.copy(alpha = 0.68f),
+            color = Color.White.copy(alpha = 0.76f),
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(28.dp))
@@ -1125,8 +1090,8 @@ private fun DriveEmptyState(
             onClick = onBack,
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+                containerColor = safeAccent,
+                contentColor = NowPlayingPlayIconDark
             ),
             modifier = Modifier
                 .height(48.dp)

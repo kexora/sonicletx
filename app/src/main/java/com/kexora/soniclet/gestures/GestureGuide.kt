@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kexora.soniclet.settings.*
 import com.kexora.soniclet.ui.components.common.MadeInIndiaFooter
+import com.kexora.soniclet.ui.components.common.SonicletSlimSwitch
 
 /**
  * Box-free, edge-to-edge Air & Touch Gestures Settings Screen.
@@ -55,7 +56,6 @@ fun GestureGuideSubPage(
 
         FluidGestureRow(
             icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            iconTint = Color(0xFF3B82F6),
             title = "1-Finger Edge Swipe",
             subtitle = "Swipe inward from the screen edge to navigate back",
             isChecked = isOneFingerSwipeBackEnabled,
@@ -66,7 +66,6 @@ fun GestureGuideSubPage(
 
         FluidGestureRow(
             icon = Icons.Rounded.Home,
-            iconTint = Color(0xFF10B981),
             title = "2-Finger Swipe Home",
             subtitle = "Swipe with two fingers anywhere to jump straight to Library",
             isChecked = isTwoFingerSwipeHomeEnabled,
@@ -77,7 +76,6 @@ fun GestureGuideSubPage(
 
         FluidGestureRow(
             icon = Icons.Rounded.TouchApp,
-            iconTint = Color(0xFFF59E0B),
             title = "2-Finger Tap",
             subtitle = "Tap with two fingers simultaneously • Action: $twoFingerTapAction",
             isChecked = isTwoFingerTapEnabled,
@@ -88,7 +86,6 @@ fun GestureGuideSubPage(
 
         FluidGestureRow(
             icon = Icons.Rounded.Swipe,
-            iconTint = Color(0xFF8B5CF6),
             title = "3-Finger Swipe",
             subtitle = "Swipe left or right with three fingers • Action: $threeFingerSwipeAction",
             isChecked = isThreeFingerSwipeEnabled,
@@ -100,7 +97,6 @@ fun GestureGuideSubPage(
 
         FluidGestureRow(
             icon = Icons.Rounded.VolumeUp,
-            iconTint = Color(0xFF06B6D4),
             title = "Right-Edge Volume Slider",
             subtitle = "Slide vertically along the right edge of Now Playing to adjust volume",
             isChecked = isVolumeEdgeSwipeEnabled,
@@ -111,7 +107,6 @@ fun GestureGuideSubPage(
 
         FluidGestureRow(
             icon = Icons.Rounded.LinearScale,
-            iconTint = Color(0xFFEC4899),
             title = "Artwork Precision Scrubbing",
             subtitle = "Hold album artwork and drag horizontally for micro-seek",
             isChecked = isLongPressDragSeekEnabled,
@@ -122,7 +117,6 @@ fun GestureGuideSubPage(
 
         FluidGestureRow(
             icon = Icons.Rounded.SwapVert,
-            iconTint = Color(0xFFEAB308),
             title = "MiniPlayer Vertical Swipe",
             subtitle = "Swipe up on MiniPlayer for Next track, down for Previous",
             isChecked = isMiniPlayerGesturesEnabled,
@@ -182,7 +176,6 @@ fun GestureGuideSubPage(
 @Composable
 private fun FluidGestureRow(
     icon: ImageVector,
-    iconTint: Color,
     title: String,
     subtitle: String,
     isChecked: Boolean,
@@ -198,7 +191,7 @@ private fun FluidGestureRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = iconTint,
+            tint = if (isChecked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp)
         )
 
@@ -228,10 +221,9 @@ private fun FluidGestureRow(
             )
         }
 
-        Switch(
+        SonicletSlimSwitch(
             checked = isChecked,
-            onCheckedChange = onToggle,
-            colors = sonicletSwitchColors()
+            onCheckedChange = onToggle
         )
     }
 }

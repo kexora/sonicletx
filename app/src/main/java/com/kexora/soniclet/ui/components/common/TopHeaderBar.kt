@@ -90,6 +90,9 @@ fun TopHeaderBar(
     onBack: (() -> Unit)? = null,
     titleText: String? = null,
     suggestionCandidates: List<String> = emptyList(),
+    isRadioConnected: Boolean = false,
+    onToggleRadioConnected: ((Boolean) -> Unit)? = null,
+    onReloadRadio: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     
@@ -262,11 +265,19 @@ fun TopHeaderBar(
                         )
                     }
 
-                    // Global Action Controls (Search + Hamburger Menu)
+                    // Global Action Controls (Optional Radio Mini Toggle + Search + Hamburger Menu)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (currentTab == NavigationTab.RADIO && onToggleRadioConnected != null) {
+                            CompactHeaderRadioControl(
+                                isConnected = isRadioConnected,
+                                onToggleConnected = { onToggleRadioConnected(!isRadioConnected) },
+                                onReload = onReloadRadio
+                            )
+                        }
+
                         // Dynamic Search Icon Button (Kept because the user needs a way to search)
                         Box(
                             modifier = Modifier
@@ -320,3 +331,114 @@ fun TopHeaderBar(
         }
     }
 }
+
+@Composable
+private fun CompactHeaderRadioControl(
+    isConnected: Boolean,
+    onToggleConnected: () -> Unit,
+    onReload: (() -> Unit)?
+) {
+    val thumbProgress by animateFloatAsState(
+        targetValue = if (isConnected) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = LinearOutSlowInEasing),
+        label = "radio_header_switch_thumb"
+    )
+
+    val pillContainerColor = if (isConnected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+    }
+
+    Row(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(pillContainerColor)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onToggleConnected
+            )
+            .padding(start = 10.dp, end = 6.dp)
+            .testTag("top_header_radio_toggle"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (isConnected) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+            Text(
+                text = "Live",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                ),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1
+            )
+            if (onReload != null) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                        .clickable(onClick = onReload)
+                        .testTag("top_header_radio_reload"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Reload Radio",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = "Radio",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
+
+        // Compact 34.dp x 20.dp pill toggle switch
+        val trackColor = if (isConnected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+        }
+        val thumbColor = if (isConnected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.surface
+        }
+
+        Box(
+            modifier = Modifier
+                .size(width = 34.dp, height = 20.dp)
+                .clip(CircleShape)
+                .background(trackColor)
+                .padding(2.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = (14f * thumbProgress).dp)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(thumbColor)
+            )
+        }
+    }
+}
+

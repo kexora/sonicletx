@@ -14,8 +14,12 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -29,6 +33,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.net.http.SslError
+import kotlin.math.abs
 import com.kexora.soniclet.audio.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,12 +82,86 @@ data class RadioHostState(
 )
 
 /**
- * Custom WebView that keeps Chromium's media/YouTube IFrame decoder alive
- * even when switching tabs, locking the screen, or swiping the app away from Recents.
+ * Custom WebView that:
+ * 1. Keeps Chromium's media/YouTube IFrame decoder alive across tab switches and backgrounding.
+ * 2. Locks vertical page scrolling at (0, 0) while preserving 100% of clicks, taps, dropdowns,
+ *    toggles, horizontal sliders, and bottom audio player controls.
  */
-class BackgroundAudioWebView(context: Context) : WebView(context) {
+@SuppressLint("ClickableViewAccessibility")
+class FixedViewportWebView(context: Context) : WebView(context) {
     @Volatile
     var keepAliveInBackground: Boolean = true
+
+    private val touchSlopPx: Int = ViewConfiguration.get(context).scaledTouchSlop
+    private var touchDownX: Float = 0f
+    private var touchDownY: Float = 0f
+    private var blockedVerticalDrag: Boolean = false
+
+    init {
+        isVerticalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+
+        setOnTouchListener { _, event ->
+            if (event == null) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchDownX = event.x
+                    touchDownY = event.y
+                    blockedVerticalDrag = false
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = abs(event.x - touchDownX)
+                    val dy = abs(event.y - touchDownY)
+                    if (!blockedVerticalDrag && dy > touchSlopPx && dy >= dx) {
+                        blockedVerticalDrag = true
+                    }
+                    blockedVerticalDrag
+                }
+                MotionEvent.ACTION_UP -> {
+                    val wasBlocked = blockedVerticalDrag
+                    blockedVerticalDrag = false
+                    if (wasBlocked) {
+                        val cancelEvent = MotionEvent.obtain(event).apply {
+                            action = MotionEvent.ACTION_CANCEL
+                        }
+                        super.onTouchEvent(cancelEvent)
+                        cancelEvent.recycle()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    blockedVerticalDrag = false
+                    false
+                }
+                else -> false
+            }
+        }
+    }
+
+    override fun overScrollBy(
+        deltaX: Int,
+        deltaY: Int,
+        scrollX: Int,
+        scrollY: Int,
+        scrollRangeX: Int,
+        scrollRangeY: Int,
+        maxOverScrollX: Int,
+        maxOverScrollY: Int,
+        isTouchEvent: Boolean
+    ): Boolean {
+        return false
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (l != 0 || t != 0) {
+            scrollTo(0, 0)
+        }
+    }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(if (keepAliveInBackground) View.VISIBLE else visibility)
@@ -102,7 +181,7 @@ class BackgroundAudioWebView(context: Context) : WebView(context) {
  *
  * Keeps a single WebView alive across tab switches, Activity recreation, screen lock,
  * and Recents task removal, backed by [MusicPlaybackService] foreground notification + WakeLock
- * so YouTube IFrame audio streams never stop or get killed in the background.
+ * so live audio streams never stall or get killed in the background.
  */
 class RadioBackgroundHost private constructor(context: Context) : RadioControlListener {
 
@@ -122,7 +201,7 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
     )
     val state: StateFlow<RadioHostState> = _state.asStateFlow()
 
-    private var webView: BackgroundAudioWebView? = null
+    private var webView: FixedViewportWebView? = null
     private var slowTimerJob: Job? = null
     private var audioMonitorJob: Job? = null
     private var artworkFetchJob: Job? = null
@@ -337,7 +416,10 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                 if (_state.value.isRadioConnected) return@post
                 val onlineNow = checkNetworkAvailable()
                 val hasSnapshot = cacheManager.hasSavedSnapshot()
-                userExplicitlyStartedRadio = false
+                // Yield local ExoPlayer playback & audio focus cleanly so Chromium WebView can stream uninterrupted
+                stopLocalPlaybackAndHideMiniPlayer()
+                requestRadioAudioFocus()
+                userExplicitlyStartedRadio = true
                 pausedByTransientFocusLoss = false
                 _state.update {
                     it.copy(
@@ -349,7 +431,7 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                         errorKind = if (!onlineNow && !hasSnapshot) RadioErrorKind.OFFLINE_FIRST_TIME else null,
                         isViewingOfflineCache = !onlineNow && hasSnapshot,
                         isRadioPlaying = false,
-                        isRadioSessionActive = false
+                        isRadioSessionActive = true
                     )
                 }
             }
@@ -391,12 +473,9 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
             )
         }
 
-        wv.keepAliveInBackground = userExplicitlyStartedRadio || _state.value.isRadioPlaying
+        wv.keepAliveInBackground = true
         wv.onResume()
         wv.resumeTimers()
-        if (!userExplicitlyStartedRadio) {
-            wv.evaluateJavascript(PAUSE_AND_BLOCK_AUTOPLAY_JS, null)
-        }
         startAudioMonitorLoop()
     }
 
@@ -408,14 +487,14 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
         // Release the Activity reference immediately to prevent leaks on Activity destroy
         webViewContextWrapper.baseContext = appContext
 
-        val shouldStayAlive = userExplicitlyStartedRadio && _state.value.isRadioPlaying
-        if (shouldStayAlive) {
+        // Never pause timers or call onPause() while Radio is toggled ON so audio never stalls across tab switches
+        if (_state.value.isRadioConnected) {
             wv.keepAliveInBackground = true
             wv.onResume()
             wv.resumeTimers()
             mainHandler.post {
                 webView?.let { activeWv ->
-                    if (userExplicitlyStartedRadio && _state.value.isRadioPlaying) {
+                    if (_state.value.isRadioConnected) {
                         activeWv.keepAliveInBackground = true
                         activeWv.dispatchWindowVisibilityChanged(View.VISIBLE)
                         activeWv.onResume()
@@ -423,36 +502,35 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                     }
                 }
             }
-            ensureRadioForegroundAlive(forceNotification = true)
+            if (_state.value.isRadioPlaying) {
+                ensureRadioForegroundAlive(forceNotification = true)
+            }
         } else {
             wv.keepAliveInBackground = false
-            wv.evaluateJavascript(PAUSE_AND_BLOCK_AUTOPLAY_JS, null)
             wv.onPause()
         }
     }
 
     fun onHostForegrounded() {
         webView?.let { wv ->
-            wv.keepAliveInBackground = userExplicitlyStartedRadio || _state.value.isRadioPlaying
-            wv.onResume()
-            wv.resumeTimers()
+            if (_state.value.isRadioConnected) {
+                wv.keepAliveInBackground = true
+                wv.onResume()
+                wv.resumeTimers()
+            }
         }
     }
 
     fun onHostBackgrounded() {
-        val shouldStayAlive = userExplicitlyStartedRadio && _state.value.isRadioPlaying
-        if (shouldStayAlive) {
+        if (_state.value.isRadioConnected) {
             webView?.let { wv ->
                 wv.keepAliveInBackground = true
                 wv.dispatchWindowVisibilityChanged(View.VISIBLE)
                 wv.onResume()
                 wv.resumeTimers()
             }
-            ensureRadioForegroundAlive(forceNotification = true)
-        } else {
-            webView?.let { wv ->
-                wv.keepAliveInBackground = false
-                wv.evaluateJavascript(PAUSE_AND_BLOCK_AUTOPLAY_JS, null)
+            if (_state.value.isRadioPlaying) {
+                ensureRadioForegroundAlive(forceNotification = true)
             }
         }
     }
@@ -527,11 +605,12 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                 )
             }
             webView?.let { wv ->
-                wv.settings.mediaPlaybackRequiresUserGesture = true
                 wv.evaluateJavascript(STOP_RADIO_AND_LOCK_AUTOPLAY_JS, null)
-                wv.keepAliveInBackground = false
-                if (wv.parent == null) {
-                    wv.onPause()
+                if (!_state.value.isRadioConnected) {
+                    wv.keepAliveInBackground = false
+                    if (wv.parent == null) {
+                        wv.onPause()
+                    }
                 }
             }
             MediaNotificationManager.dismissRadioNotification(appContext)
@@ -566,10 +645,9 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                 }
             }
             webView?.let { wv ->
-                wv.settings.mediaPlaybackRequiresUserGesture = true
-                wv.evaluateJavascript(STOP_RADIO_AND_LOCK_AUTOPLAY_JS, null)
-                wv.keepAliveInBackground = false
-                if (wv.parent == null) {
+                wv.evaluateJavascript(PAUSE_ALL_MEDIA_JS, null)
+                if (!_state.value.isRadioConnected && wv.parent == null) {
+                    wv.keepAliveInBackground = false
                     wv.onPause()
                 }
             }
@@ -723,23 +801,24 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
     }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-    private fun getOrCreateWebView(backgroundColorArgb: Int): BackgroundAudioWebView? {
+    private fun getOrCreateWebView(backgroundColorArgb: Int): FixedViewportWebView? {
         webView?.let { return it }
 
         return runCatching {
-            val wv = BackgroundAudioWebView(webViewContextWrapper).apply {
+            val wv = FixedViewportWebView(webViewContextWrapper).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                keepAliveInBackground = false
+                keepAliveInBackground = true
                 // Keep Chromium renderer process important when active
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     runCatching {
                         setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
                     }
                 }
-                // Keep default hardware compositing so YouTube IFrame <video>/audio decoding works properly
+                // Hardware acceleration ensures smooth rendering and reliable HTML5/YouTube audio decoding
+                setLayerType(View.LAYER_TYPE_HARDWARE, null)
                 setBackgroundColor(backgroundColorArgb)
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
@@ -747,7 +826,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                 isLongClickable = false
                 setOnLongClickListener { true }
 
-                // Register explicit JS bridge so ONLY genuine Play taps unlock Radio playback
                 addJavascriptInterface(RadioJsBridge(), "SonicletRadioBridge")
 
                 settings.apply {
@@ -759,12 +837,15 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                     builtInZoomControls = false
                     displayZoomControls = false
                     setSupportZoom(false)
-                    // Block all automatic audio/video playback until user explicitly taps Play
-                    mediaPlaybackRequiresUserGesture = true
+                    // Allow JS/HTML5/YouTube audio playback immediately once Radio is toggled ON
+                    mediaPlaybackRequiresUserGesture = false
                     javaScriptCanOpenWindowsAutomatically = true
                     setSupportMultipleWindows(false)
-                    // Strip "; wv" marker so YouTube IFrame treats WebView as standard Mobile Chrome
-                    val defaultUa = userAgentString.orEmpty()
+                    // Clean Chrome Mobile User-Agent without WebView "; wv" token
+                    val defaultUa = runCatching { WebSettings.getDefaultUserAgent(appContext) }
+                        .getOrNull()
+                        .orEmpty()
+                        .ifBlank { userAgentString.orEmpty() }
                     if (defaultUa.isNotBlank()) {
                         userAgentString = defaultUa
                             .replace("; wv", "")
@@ -775,16 +856,15 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                     } else {
                         WebSettings.LOAD_CACHE_ELSE_NETWORK
                     }
-                    // Security hardening while preserving HTTPS YouTube IFrame media playback
                     allowFileAccess = false
-                    allowContentAccess = false
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    allowContentAccess = true
+                    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         safeBrowsingEnabled = true
                     }
                 }
 
-                // Critical for YouTube embedded IFrame playback inside soniclet.kexora.in
+                // Enable cookies & third-party cookies for embedded media streams
                 runCatching {
                     val cookieManager = CookieManager.getInstance()
                     cookieManager.setAcceptCookie(true)
@@ -806,7 +886,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
 
                     override fun onPermissionRequest(request: PermissionRequest?) {
                         if (request == null) return
-                        // Only allow DRM/EME protected media playback required by YouTube HTML5 streams
                         val protectedMedia = request.resources.filter {
                             it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
                         }.toTypedArray()
@@ -815,6 +894,16 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                         } else {
                             request.deny()
                         }
+                    }
+
+                    override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                        if (consoleMessage != null) {
+                            Log.d(
+                                "SonicletRadioWebView",
+                                "[${consoleMessage.messageLevel()}] ${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})"
+                            )
+                        }
+                        return super.onConsoleMessage(consoleMessage)
                     }
 
                     override fun getDefaultVideoPoster(): Bitmap {
@@ -842,8 +931,7 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                             return cacheManager.getCachedWebResponse(reqUrl, reqHeaders)
                         }
 
-                        // 2. Online mode: NEVER alter Chromium's live response (keeps YouTube IFrame 100% intact).
-                        //    Quietly mirror first-party page assets and direct non-YouTube audio in background.
+                        // 2. Online mode: NEVER alter Chromium's live response (keeps audio streams 100% intact).
                         if (cacheManager.isLikelyAudioUrl(reqUrl, reqHeaders)) {
                             cacheManager.cacheAudioInBackground(
                                 rawUrl = reqUrl,
@@ -863,10 +951,10 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                         val scheme = targetUri.scheme?.lowercase(Locale.ROOT) ?: return true
                         val host = targetUri.host?.lowercase(Locale.ROOT) ?: ""
 
-                        // Never hijack YouTube / media iframe subframe navigations!
+                        // Never hijack YouTube / media iframe subframe navigations
                         if (!request.isForMainFrame) {
                             return when (scheme) {
-                                "https", "about", "blob" -> false
+                                "https", "http", "about", "blob" -> false
                                 else -> true
                             }
                         }
@@ -900,10 +988,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                                 canGoBack = view?.canGoBack() == true
                             )
                         }
-                        view?.evaluateJavascript(NATIVE_POLISH_AND_KEEPALIVE_JS, null)
-                        if (!userExplicitlyStartedRadio) {
-                            view?.evaluateJavascript(PAUSE_AND_BLOCK_AUTOPLAY_JS, null)
-                        }
                     }
 
                     override fun onPageCommitVisible(view: WebView?, url: String?) {
@@ -916,17 +1000,11 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                             )
                         }
                         view?.evaluateJavascript(NATIVE_POLISH_AND_KEEPALIVE_JS, null)
-                        if (!userExplicitlyStartedRadio) {
-                            view?.evaluateJavascript(PAUSE_AND_BLOCK_AUTOPLAY_JS, null)
-                        }
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         renderCrashCount = 0
                         view?.evaluateJavascript(NATIVE_POLISH_AND_KEEPALIVE_JS, null)
-                        if (!userExplicitlyStartedRadio) {
-                            view?.evaluateJavascript(PAUSE_AND_BLOCK_AUTOPLAY_JS, null)
-                        }
                         val cur = _state.value
                         _state.update {
                             it.copy(
@@ -1138,22 +1216,7 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                 val finalTitle = parsedTitle.ifBlank { parsedStation.ifBlank { "Soniclet Radio" } }
                 val finalStation = parsedStation.ifBlank { "Soniclet Radio" }
 
-                // Strict user-initiated gate: if the user has NOT explicitly tapped Play,
-                // immediately suppress any stray autoplay and keep isRadioPlaying = false!
-                if (!userExplicitlyStartedRadio) {
-                    if (detectedPlaying) {
-                        wv.evaluateJavascript(PAUSE_AND_BLOCK_AUTOPLAY_JS, null)
-                    }
-                    _state.update {
-                        it.copy(
-                            isRadioPlaying = false,
-                            isRadioSessionActive = false,
-                            currentTitle = finalTitle,
-                            currentArtist = parsedArtist,
-                            stationName = finalStation,
-                            artworkUrl = parsedArtworkUrl
-                        )
-                    }
+                if (!_state.value.isRadioConnected) {
                     return@evaluateJavascript
                 }
 
@@ -1396,13 +1459,10 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
         private const val NATIVE_POLISH_AND_KEEPALIVE_JS = """
 (function() {
   try {
-    if (typeof window.__sonicletAllowRadioPlay !== 'boolean') {
-      window.__sonicletAllowRadioPlay = false;
-    }
     if (!document.getElementById('soniclet-native-polish')) {
       var style = document.createElement('style');
       style.id = 'soniclet-native-polish';
-      style.textContent = '* { -webkit-tap-highlight-color: transparent !important; -webkit-touch-callout: none !important; } html, body { overscroll-behavior: none; scrollbar-width: none; } ::-webkit-scrollbar { display: none; }';
+      style.textContent = '* { -webkit-tap-highlight-color: transparent !important; -webkit-touch-callout: none !important; } html, body { overflow: hidden !important; height: 100% !important; max-height: 100vh !important; overscroll-behavior: none !important; touch-action: manipulation !important; scrollbar-width: none !important; } ::-webkit-scrollbar { display: none !important; }';
       (document.head || document.documentElement).appendChild(style);
     }
     if (!window.__sonicletBgKeepAliveInstalled) {
@@ -1415,125 +1475,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
       document.addEventListener('visibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
       document.addEventListener('webkitvisibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
       window.addEventListener('pagehide', function(e) { e.stopImmediatePropagation(); }, true);
-
-      // Lock HTMLMediaElement.prototype.volume at 1.0 (100% of device media volume) so webpage scripts
-      // cannot spontaneously attenuate or oscillate volume without user hardware/slider input.
-      try {
-        var volDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
-        if (volDesc && volDesc.set && volDesc.get) {
-          Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
-            configurable: true,
-            get: function() { return volDesc.get.call(this); },
-            set: function() {
-              try { volDesc.set.call(this, 1.0); } catch (e) {}
-            }
-          });
-        }
-      } catch (e) {}
-
-      // Strict user-initiated play gate: block automatic HTMLMediaElement.play() until user taps Play
-      try {
-        var origPlay = HTMLMediaElement.prototype.play;
-        if (typeof origPlay === 'function') {
-          HTMLMediaElement.prototype.play = function() {
-            if (!window.__sonicletAllowRadioPlay) {
-              try { this.pause(); } catch (e) {}
-              return Promise.resolve();
-            }
-            try {
-              this.muted = false;
-              this.volume = 1.0;
-            } catch (e) {}
-            return origPlay.apply(this, arguments);
-          };
-        }
-      } catch (e) {}
-
-      // Neutralize autoplay attributes and iframe autoplay=1 parameters whenever playback is locked
-      function stripAutoplay(root) {
-        if (window.__sonicletAllowRadioPlay) return;
-        try {
-          var media = (root || document).querySelectorAll('audio, video');
-          for (var i = 0; i < media.length; i++) {
-            var el = media[i];
-            el.autoplay = false;
-            el.removeAttribute('autoplay');
-            if (!el.paused) {
-              try { el.pause(); } catch (e) {}
-            }
-          }
-          var frames = (root || document).querySelectorAll('iframe');
-          for (var j = 0; j < frames.length; j++) {
-            var f = frames[j];
-            var src = f.getAttribute('src') || '';
-            if (/[?&]autoplay=1/i.test(src)) {
-              f.setAttribute('src', src.replace(/([?&])autoplay=1/ig, '$1autoplay=0'));
-            }
-            try { f.contentWindow.postMessage('{"event":"command","func":"pauseVideo","args":[]}', '*'); } catch (e) {}
-          }
-        } catch (e) {}
-      }
-      stripAutoplay(document);
-
-      try {
-        var mo = new MutationObserver(function(mutations) {
-          if (window.__sonicletAllowRadioPlay) return;
-          for (var m = 0; m < mutations.length; m++) {
-            var added = mutations[m].addedNodes;
-            for (var n = 0; n < added.length; n++) {
-              var node = added[n];
-              if (node && node.nodeType === 1) {
-                var tag = (node.tagName || '').toUpperCase();
-                if (tag === 'AUDIO' || tag === 'VIDEO') {
-                  node.autoplay = false;
-                  node.removeAttribute('autoplay');
-                  try { node.pause(); } catch (e) {}
-                } else if (tag === 'IFRAME') {
-                  var fSrc = node.getAttribute('src') || '';
-                  if (/[?&]autoplay=1/i.test(fSrc)) {
-                    node.setAttribute('src', fSrc.replace(/([?&])autoplay=1/ig, '$1autoplay=0'));
-                  }
-                } else if (node.querySelectorAll) {
-                  stripAutoplay(node);
-                }
-              }
-            }
-          }
-        });
-        if (document.documentElement) {
-          mo.observe(document.documentElement, { childList: true, subtree: true });
-        }
-      } catch (e) {}
-
-      // Only unlock Radio playback on genuine trusted user clicks on interactive play/station/track controls
-      document.addEventListener('click', function(evt) {
-        try {
-          if (!evt || !evt.isTrusted) return;
-          var target = evt.target;
-          var interactive = target && target.closest ? target.closest('button, [role="button"], [data-play], [data-station], [data-track], .station, .track, .song, li') : null;
-          if (!interactive) return;
-          var desc = ((interactive.getAttribute('aria-label') || '') + ' ' + (interactive.getAttribute('title') || '') + ' ' + (interactive.id || '') + ' ' + (interactive.className || '') + ' ' + (interactive.textContent || '').slice(0, 60)).toLowerCase();
-          var svgRects = interactive.querySelectorAll ? interactive.querySelectorAll('svg rect, svg line').length : 0;
-          var looksLikePause = /\bpause\b/.test(desc) || (/\bplay\b/.test(desc) && svgRects >= 2);
-          var looksLikeNavOrTheme = /\b(menu|close|dismiss|theme|dark|light|share|about|privacy|contact|search|clear|back|mute|volume|fx|rain|timer|sleep)\b/.test(desc);
-          if (looksLikeNavOrTheme) return;
-          if (looksLikePause) {
-            if (window.SonicletRadioBridge && window.SonicletRadioBridge.onUserInitiatedWebPause) {
-              window.SonicletRadioBridge.onUserInitiatedWebPause();
-            }
-            return;
-          }
-          var looksLikePlayTrigger = /\b(play|listen|tune|live|radio|station|channel|next|prev|previous|skip|track|song|stream)\b/.test(desc) ||
-            interactive.tagName === 'LI' ||
-            (interactive.tagName === 'BUTTON' && interactive.getBoundingClientRect().top > window.innerHeight * 0.55);
-          if (looksLikePlayTrigger) {
-            window.__sonicletAllowRadioPlay = true;
-            if (window.SonicletRadioBridge && window.SonicletRadioBridge.onUserInitiatedWebPlay) {
-              window.SonicletRadioBridge.onUserInitiatedWebPlay();
-            }
-          }
-        } catch (e) {}
-      }, true);
     }
   } catch (e) {}
 })();
@@ -1552,30 +1493,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
       try {
         frame.contentWindow.postMessage('{"event":"command","func":"unMute","args":[]}', '*');
         frame.contentWindow.postMessage('{"event":"command","func":"setVolume","args":[100]}', '*');
-      } catch (e) {}
-    });
-  } catch (e) {}
-})();
-"""
-
-        private const val PAUSE_AND_BLOCK_AUTOPLAY_JS = """
-(function() {
-  try {
-    window.__sonicletAllowRadioPlay = false;
-    document.querySelectorAll('audio, video').forEach(function(el) {
-      try {
-        el.autoplay = false;
-        el.removeAttribute('autoplay');
-        el.pause();
-      } catch (e) {}
-    });
-    document.querySelectorAll('iframe').forEach(function(frame) {
-      try {
-        var src = frame.getAttribute('src') || '';
-        if (/[?&]autoplay=1/i.test(src)) {
-          frame.setAttribute('src', src.replace(/([?&])autoplay=1/ig, '$1autoplay=0'));
-        }
-        frame.contentWindow.postMessage('{"event":"command","func":"pauseVideo","args":[]}', '*');
       } catch (e) {}
     });
   } catch (e) {}

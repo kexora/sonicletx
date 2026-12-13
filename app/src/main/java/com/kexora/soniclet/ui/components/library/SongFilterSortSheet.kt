@@ -68,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -240,13 +241,14 @@ fun SongFilterSortSheet(
     }
 
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val isDarkSheet = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        scrimColor = Color.Black.copy(alpha = if (isDarkSheet) 0.70f else 0.55f),
         dragHandle = null,
         shape = sheetShape
     ) {

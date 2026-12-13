@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -1644,9 +1645,14 @@ private fun HomeSongOptionsBottomSheet(
     val context = LocalContext.current
     val artistName = remember(song.artist) { cleanDisplayArtist(song.artist) }
 
+    val isDarkSheet = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        scrimColor = Color.Black.copy(alpha = if (isDarkSheet) 0.70f else 0.55f),
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
     ) {
         Column(

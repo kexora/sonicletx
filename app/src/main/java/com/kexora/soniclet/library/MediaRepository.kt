@@ -1464,6 +1464,7 @@ private val _gradientBlur = MutableStateFlow<Float>(0f)
     override fun setAccentColor(color: Long) {
         _accentColor.value = color
         prefs.edit().putLong("setting_accent_color", color).apply()
+        com.kexora.soniclet.ui.components.splash.SplashFastCache.updateAccentColor(context, color)
     }
 
     override fun setCustomBackgroundUri(uri: String?) {
@@ -1597,6 +1598,7 @@ override fun setGradientBlur(blur: Float)
     override fun setAppThemeName(themeName: String) {
         _appThemeName.value = themeName
         prefs.edit().putString("setting_app_theme", themeName).apply()
+        com.kexora.soniclet.ui.components.splash.SplashFastCache.updateAppTheme(context, themeName)
     }
 
     override fun setKariModeEnabled(enabled: Boolean) {
@@ -1777,6 +1779,7 @@ override fun setGradientBlur(blur: Float)
         prefs.edit().putBoolean("setting_moh_mode_activated", activated).apply()
         context.getSharedPreferences("soniclet_preferences", Context.MODE_PRIVATE)
             .edit().putBoolean("setting_moh_mode_activated", activated).apply()
+        com.kexora.soniclet.ui.components.splash.SplashFastCache.updateSpecialMode(context, activated)
         if (activated) {
             com.kexora.soniclet.easteregg.MuhLoveNotificationScheduler.syncSpecialCelebration(context)
             com.kexora.soniclet.worker.SpecialDateNotificationWorker.schedule(context)

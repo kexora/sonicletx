@@ -157,7 +157,6 @@ fun PermissionsSettingsSubPage() {
 
         PermissionItemRow(
             icon = Icons.Rounded.AudioFile,
-            iconTint = MaterialTheme.colorScheme.primary,
             title = "Music & Audio Storage",
             subtitle = "Discover, index, and play your offline music library, metadata, and album art",
             isGranted = hasAudioPermission,
@@ -174,7 +173,6 @@ fun PermissionsSettingsSubPage() {
             EdgeHairlineDivider()
             PermissionItemRow(
                 icon = Icons.Rounded.NotificationsActive,
-                iconTint = Color(0xFF00E5FF),
                 title = "Media Notifications",
                 subtitle = "Powers lockscreen controls, media notification bar, and sleep timer alerts",
                 isGranted = hasNotificationPermission,
@@ -192,7 +190,6 @@ fun PermissionsSettingsSubPage() {
             EdgeHairlineDivider()
             PermissionItemRow(
                 icon = Icons.Rounded.BluetoothAudio,
-                iconTint = Color(0xFF3D5AFE),
                 title = "Bluetooth & Headset Connection",
                 subtitle = "Enables auto-resume on wireless devices and maps headphone button clicks",
                 isGranted = hasBluetoothPermission,
@@ -211,7 +208,6 @@ fun PermissionsSettingsSubPage() {
 
         PermissionItemRow(
             icon = Icons.Rounded.RingVolume,
-            iconTint = Color(0xFFFF9100),
             title = "Modify System Settings (Ringtone)",
             subtitle = "Required to set any song or audio clip directly as your device ringtone",
             isGranted = hasWriteSettingsPermission,
@@ -229,7 +225,6 @@ fun PermissionsSettingsSubPage() {
 
         PermissionItemRow(
             icon = Icons.Rounded.BatteryChargingFull,
-            iconTint = MaterialTheme.colorScheme.primary,
             title = "Unrestricted Battery Backgrounding",
             subtitle = "Prevents aggressive battery savers from interrupting background playback",
             isGranted = false,
@@ -272,7 +267,6 @@ fun PermissionsSettingsSubPage() {
 @Composable
 private fun PermissionItemRow(
     icon: ImageVector,
-    iconTint: Color,
     title: String,
     subtitle: String,
     isGranted: Boolean,
@@ -290,7 +284,7 @@ private fun PermissionItemRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = iconTint,
+            tint = if (isGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp)
         )
 
@@ -322,24 +316,20 @@ private fun PermissionItemRow(
 
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-            border = BorderStroke(
-                0.8.dp,
-                if (isGranted) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
-            )
+            color = if (isGranted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (isGranted) {
                     Icon(
                         Icons.Rounded.Check,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(13.dp)
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                 }
                 Text(
                     text = statusOverride ?: actionLabel ?: if (isGranted) "Granted" else "Allow",
@@ -347,7 +337,7 @@ private fun PermissionItemRow(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp
                     ),
-                    color = MaterialTheme.colorScheme.primary
+                    color = if (isGranted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
                 )
             }
         }

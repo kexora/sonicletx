@@ -51,8 +51,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import com.kexora.soniclet.ui.components.common.SonicletSlimSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -828,10 +828,9 @@ private fun WidgetOptionToggleRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(
+        SonicletSlimSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = sonicletSwitchColors()
+            onCheckedChange = onCheckedChange
         )
     }
 }

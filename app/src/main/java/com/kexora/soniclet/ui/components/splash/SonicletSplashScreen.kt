@@ -148,29 +148,48 @@ fun SonicletSplashScreen(
     appTheme: AppTheme,
     isSpecialModeEnabled: Boolean,
     specialDates: List<SpecialDateEntry>,
+    initialSnapshot: SplashFastSnapshot? = null,
     forcedTier: SonicletSplashTier? = null,
     forcedSpecialDate: SpecialDateEntry? = null,
     onSplashFinished: () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
-    val isDarkTheme = when (appTheme) {
-        AppTheme.DARK -> true
-        AppTheme.LIGHT -> false
-        AppTheme.SYSTEM -> systemDark
+    val effectiveAppTheme = if (forcedTier == null && initialSnapshot != null) {
+        initialSnapshot.appTheme
+    } else {
+        appTheme
+    }
+    val isDarkTheme = if (forcedTier == null && initialSnapshot != null) {
+        initialSnapshot.isDarkTheme
+    } else {
+        when (effectiveAppTheme) {
+            AppTheme.DARK -> true
+            AppTheme.LIGHT -> false
+            AppTheme.SYSTEM -> systemDark
+        }
     }
 
     val (activeTier, matchedSpecialDate) = remember(
+        initialSnapshot,
         isSpecialModeEnabled,
         specialDates,
         forcedTier,
         forcedSpecialDate
     ) {
-        resolveSonicletSplashTier(
-            isSpecialModeEnabled = isSpecialModeEnabled,
-            specialDates = specialDates,
-            forcedTier = forcedTier,
-            forcedSpecialDate = forcedSpecialDate
-        )
+        if (forcedTier == null && initialSnapshot != null) {
+            when {
+                !initialSnapshot.isSpecialModeEnabled -> SonicletSplashTier.TIER_1_STANDARD to null
+                initialSnapshot.activeSpecialDate != null -> SonicletSplashTier.TIER_3_SPECIAL_DATE to initialSnapshot.activeSpecialDate
+                else -> SonicletSplashTier.TIER_2_SPECIAL_MODE to null
+            }
+        } else {
+            resolveSonicletSplashTier(
+                isSpecialModeEnabled = isSpecialModeEnabled,
+                specialDates = specialDates,
+                forcedTier = forcedTier,
+                forcedSpecialDate = forcedSpecialDate
+            )
+        }
     }
 
     var hasDismissed by remember { mutableStateOf(false) }
@@ -181,39 +200,13 @@ fun SonicletSplashScreen(
         }
     }
 
-    // Entry spring scale (0.80f -> 1.0f) and wordmark slide/fade (10.dp -> 0.dp)
-    val emblemScale = remember { Animatable(0.80f) }
-    val contentAlpha = remember { Animatable(0f) }
-    val wordmarkOffsetY = remember { Animatable(10f) }
-
     val durationMs = when (activeTier) {
-        SonicletSplashTier.TIER_1_STANDARD -> 1350L
-        SonicletSplashTier.TIER_2_SPECIAL_MODE -> 1500L
-        SonicletSplashTier.TIER_3_SPECIAL_DATE -> 2200L
+        SonicletSplashTier.TIER_1_STANDARD -> 1300L
+        SonicletSplashTier.TIER_2_SPECIAL_MODE -> 1450L
+        SonicletSplashTier.TIER_3_SPECIAL_DATE -> 2100L
     }
 
     LaunchedEffect(activeTier, forcedTier, forcedSpecialDate) {
-        launch {
-            emblemScale.animateTo(
-                targetValue = 1.0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow
-                )
-            )
-        }
-        launch {
-            contentAlpha.animateTo(
-                targetValue = 1.0f,
-                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-            )
-        }
-        launch {
-            wordmarkOffsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 460, easing = FastOutSlowInEasing)
-            )
-        }
         delay(durationMs)
         dismissNow()
     }
@@ -298,7 +291,11 @@ fun SonicletSplashScreen(
         label = "eq_bar_4"
     )
 
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryColor = if (forcedTier == null && initialSnapshot != null) {
+        Color(initialSnapshot.accentColor)
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
     val roseGoldColor = Color(0xFFFFB6C1)
     val champagneColor = Color(0xFFFFD580)
     val warmPinkColor = Color(0xFFFF7597)
@@ -312,13 +309,13 @@ fun SonicletSplashScreen(
     }
 
     val titleTextColor = when (activeTier) {
-        SonicletSplashTier.TIER_1_STANDARD -> MaterialTheme.colorScheme.onBackground
+        SonicletSplashTier.TIER_1_STANDARD -> if (isDarkTheme) Color.White else Color(0xFF101513)
         SonicletSplashTier.TIER_2_SPECIAL_MODE,
         SonicletSplashTier.TIER_3_SPECIAL_DATE -> Color.White
     }
 
     val footerTextColor = when (activeTier) {
-        SonicletSplashTier.TIER_1_STANDARD -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+        SonicletSplashTier.TIER_1_STANDARD -> if (isDarkTheme) Color.White.copy(alpha = 0.54f) else Color(0xFF3E4A44)
         SonicletSplashTier.TIER_2_SPECIAL_MODE,
         SonicletSplashTier.TIER_3_SPECIAL_DATE -> Color.White.copy(alpha = 0.58f)
     }
@@ -505,11 +502,9 @@ fun SonicletSplashScreen(
         ) {
             val emblemSize: Dp = if (activeTier == SonicletSplashTier.TIER_3_SPECIAL_DATE) 96.dp else 92.dp
 
-            // Center Hero Emblem with Spring Scale & Pulsing Soundwave Rings
+            // Center Hero Emblem at full scale & opacity immediately on Frame 1
             Box(
-                modifier = Modifier
-                    .size(emblemSize + 44.dp)
-                    .scale(emblemScale.value),
+                modifier = Modifier.size(emblemSize + 44.dp),
                 contentAlignment = Alignment.Center
             ) {
                 // Primary Outer Soundwave Ring (1.0f -> 1.24f, fading alpha)
@@ -628,11 +623,8 @@ fun SonicletSplashScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Crisp SONICLET Wordmark (24.sp Bold, letterSpacing = 3.5.sp) sliding upward (10.dp -> 0.dp)
+            // Crisp SONICLET Wordmark rendered immediately at full opacity on Frame 1
             Column(
-                modifier = Modifier
-                    .offset(y = wordmarkOffsetY.value.dp)
-                    .alpha(contentAlpha.value),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -753,8 +745,7 @@ fun SonicletSplashScreen(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 22.dp)
-                .alpha(contentAlpha.value),
+                .padding(bottom = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (activeTier == SonicletSplashTier.TIER_3_SPECIAL_DATE) {

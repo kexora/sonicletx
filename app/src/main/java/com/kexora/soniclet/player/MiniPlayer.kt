@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +26,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +39,8 @@ import coil.request.ImageRequest
 import com.kexora.soniclet.database.Song
 import com.kexora.soniclet.ui.components.common.FadingMarqueeText
 import com.kexora.soniclet.ui.components.player.*
+import com.kexora.soniclet.ui.theme.MiniPlayerDarkSurface
+import com.kexora.soniclet.ui.theme.MiniPlayerLightSurface
 import java.util.Locale
 import kotlin.math.abs
 
@@ -100,11 +102,18 @@ fun MiniPlayer(
         label = "mini_player_slide_x"
     )
 
-    val isDark = isSystemInDarkTheme()
-    val shadowColor = if (isDark) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val pillShape = RoundedCornerShape(24.dp)
+    val containerColor = if (isDark) MiniPlayerDarkSurface else MiniPlayerLightSurface
+    val rimColor = if (isDark) {
+        Color.White.copy(alpha = 0.08f)
     } else {
-        Color.Black.copy(alpha = 0.12f)
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    val shadowColor = if (isDark) {
+        Color.Black.copy(alpha = 0.45f)
+    } else {
+        Color.Black.copy(alpha = 0.14f)
     }
 
     AnimatedVisibility(
@@ -129,17 +138,17 @@ fun MiniPlayer(
                     translationY = animatedTranslationY
                 }
                 .shadow(
-                    elevation = 12.dp,
-                    shape = RoundedCornerShape(100.dp),
+                    elevation = if (isDark) 10.dp else 8.dp,
+                    shape = pillShape,
                     ambientColor = shadowColor,
                     spotColor = shadowColor
                 )
                 .fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
-            shape = RoundedCornerShape(100.dp),
+            color = containerColor,
+            shape = pillShape,
             border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+                width = 0.6.dp,
+                color = rimColor
             )
         ) {
             Box(
@@ -348,7 +357,7 @@ fun MiniPlayer(
                                         fontWeight = FontWeight.Medium,
                                         letterSpacing = 0.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     delayMillis = 2000L,
                                     enableFade = true,
                                     edgeGradientWidth = 6.dp,
@@ -364,7 +373,7 @@ fun MiniPlayer(
                                     },
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.95f),
+                                    color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1
                                 )
                             }

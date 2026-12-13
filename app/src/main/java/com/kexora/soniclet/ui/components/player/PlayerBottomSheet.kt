@@ -43,10 +43,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -178,11 +177,13 @@ fun PlayerBottomSheet(
         label = "background"
     )
 
+    val isDarkSheet = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = defaultBackground,
-        scrimColor = Color.Black.copy(alpha = 0.75f),
+        scrimColor = Color.Black.copy(alpha = if (isDarkSheet) 0.70f else 0.55f),
         dragHandle = null
     ) {
         Column(
@@ -332,7 +333,7 @@ fun PlayerBottomSheet(
             val maxSliderValue = totalDuration.coerceAtLeast(1L).toFloat()
 
             Column(modifier = Modifier.fillMaxWidth()) {
-                Slider(
+                SonicletSlimSlider(
                     value = sliderValue.coerceIn(0f, maxSliderValue),
                     onValueChange = { newValue ->
                         isUserScrubbing = true
@@ -343,11 +344,7 @@ fun PlayerBottomSheet(
                         onSeekTo(scrubPosition.toLong())
                     },
                     valueRange = 0f..maxSliderValue,
-                    colors = SliderDefaults.colors(
-                        thumbColor = animatedPrimary,
-                        activeTrackColor = animatedPrimary,
-                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
+                    activeTrackColor = animatedPrimary,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("playback_position_slider")

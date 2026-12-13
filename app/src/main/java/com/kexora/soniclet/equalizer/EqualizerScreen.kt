@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kexora.soniclet.player.CustomEqPreset
 import com.kexora.soniclet.settings.*
+import com.kexora.soniclet.ui.components.common.SonicletSlimSlider
+import com.kexora.soniclet.ui.components.common.SonicletSlimSwitch
 
 private val REVERB_PRESETS_DATA = listOf(
     0.toShort() to "None",
@@ -321,13 +323,12 @@ fun EqualizerSettingsSubPage(
                     }
                 }
 
-                Switch(
+                SonicletSlimSwitch(
                     checked = isEqEnabled,
                     onCheckedChange = { isChecked ->
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onToggleEq(isChecked)
-                    },
-                    colors = sonicletSwitchColors()
+                    }
                 )
             }
         }
@@ -912,7 +913,7 @@ fun EqualizerSettingsSubPage(
                 }
             }
 
-            Switch(
+            SonicletSlimSwitch(
                 checked = isReverbEnabled,
                 onCheckedChange = { isChecked ->
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -920,8 +921,7 @@ fun EqualizerSettingsSubPage(
                     if (isChecked && reverbPreset == 0.toShort()) {
                         onSetReverbPreset(2.toShort())
                     }
-                },
-                colors = sonicletSwitchColors()
+                }
             )
         }
 
@@ -1009,13 +1009,12 @@ fun EqualizerSettingsSubPage(
                 }
             }
 
-            Switch(
+            SonicletSlimSwitch(
                 checked = isLosslessEnabled,
                 onCheckedChange = { isChecked ->
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onToggleLossless(isChecked)
-                },
-                colors = sonicletSwitchColors()
+                }
             )
         }
 
@@ -1247,10 +1246,9 @@ private fun SmartSliderRow(
                     ),
                     color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )
-                Switch(
+                SonicletSlimSwitch(
                     checked = enabled,
-                    onCheckedChange = onToggle,
-                    colors = sonicletSwitchColors()
+                    onCheckedChange = onToggle
                 )
             }
         }
@@ -1260,15 +1258,10 @@ private fun SmartSliderRow(
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
-            Slider(
+            SonicletSlimSlider(
                 value = value.coerceIn(valueRange.start, valueRange.endInclusive),
                 onValueChange = onValueChange,
                 valueRange = valueRange,
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 36.dp)

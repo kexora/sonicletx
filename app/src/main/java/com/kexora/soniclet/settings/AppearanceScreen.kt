@@ -39,6 +39,7 @@ import com.kexora.soniclet.player.AppTheme
 import com.kexora.soniclet.tools.CoverArtEditorDialog
 import com.kexora.soniclet.ui.components.common.AdvancedColorPickerDialog
 import com.kexora.soniclet.ui.components.common.MadeInIndiaFooter
+import com.kexora.soniclet.ui.components.common.SonicletSlimSlider
 import com.kexora.soniclet.ui.theme.BackgroundPresets
 
 /**
@@ -176,7 +177,7 @@ fun AppearanceSettingsSubPage(
             EdgeInfoBanner(
                 icon = Icons.Rounded.AutoAwesome,
                 message = "Dynamic Glow is active. Accents harmonize automatically with the playing track's artwork.",
-                accentColor = activeAccentColor
+                accentColor = MaterialTheme.colorScheme.primary
             )
         } else {
             val accentSwatches = remember {
@@ -301,7 +302,6 @@ fun AppearanceSettingsSubPage(
                     shape = CircleShape,
                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    border = if (isSelected) null else BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.testTag("bg_mode_${mode.lowercase()}")
                 ) {
                     Text(
@@ -310,7 +310,7 @@ fun AppearanceSettingsSubPage(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 12.5.sp
                         ),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                 }
             }
@@ -845,15 +845,10 @@ private fun CompactSliderControl(
                 )
             }
         }
-        Slider(
+        SonicletSlimSlider(
             value = value,
             onValueChange = onValueChange,
-            valueRange = valueRange,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            )
+            valueRange = valueRange
         )
     }
 }

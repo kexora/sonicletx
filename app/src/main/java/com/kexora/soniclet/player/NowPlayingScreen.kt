@@ -2,15 +2,12 @@ package com.kexora.soniclet.player
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.*
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,15 +22,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +42,8 @@ import com.kexora.soniclet.lyrics.*
 import com.kexora.soniclet.tools.*
 import com.kexora.soniclet.ui.components.common.FadingMarqueeText
 import com.kexora.soniclet.ui.components.player.*
+import com.kexora.soniclet.ui.theme.NowPlayingBackdropBase
+import com.kexora.soniclet.ui.theme.computeSafeNowPlayingAccent
 import com.kexora.soniclet.utils.ArtistParserUtil
 import com.kexora.soniclet.utils.SmartTitleCleaner
 import com.kexora.soniclet.utils.StoryShareCardGenerator
@@ -83,10 +83,29 @@ fun Dhun(
     val activeLyricIndex = uiState.activeLyricIndex
     val isKariModeEnabled = uiState.isKariModeEnabled
 
-    val kariDominantColor = uiState.kariDominantColor?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
-    val kariVibrantColor = uiState.kariVibrantColor?.let { Color(it) } ?: MaterialTheme.colorScheme.secondary
-    val animatedDominant by animateColorAsState(kariDominantColor, label = "dominant_color", animationSpec = tween(400))
-    val animatedVibrant by animateColorAsState(kariVibrantColor, label = "vibrant_color", animationSpec = tween(400))
+    // Raw palette colors from track (for subtle ambient glow)
+    val rawDominantColor = uiState.kariDominantColor?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
+    val rawAccentSource = if (isKariModeEnabled) {
+        (uiState.kariVibrantColor ?: uiState.kariDominantColor)?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+
+    // Guaranteed High-Contrast Palette Guard (luminance >= 0.42 or crisp Color.White on dark/monochrome art)
+    val targetSafeAccent = remember(rawAccentSource) {
+        computeSafeNowPlayingAccent(rawAccentSource, fallbackAccent = Color.White)
+    }
+
+    val animatedDominant by animateColorAsState(
+        targetValue = rawDominantColor,
+        animationSpec = tween(400),
+        label = "dominant_color"
+    )
+    val safeAccent by animateColorAsState(
+        targetValue = targetSafeAccent,
+        animationSpec = tween(360),
+        label = "safe_now_playing_accent"
+    )
 
     var showTrackInfoDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
@@ -202,8 +221,8 @@ fun Dhun(
     )
 
     val auraGlowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.24f,
-        targetValue = if (isPlaying) 0.52f else 0.18f,
+        initialValue = 0.22f,
+        targetValue = if (isPlaying) 0.44f else 0.16f,
         animationSpec = infiniteRepeatable(
             animation = tween(2800, easing = FastOutSlowInEasing),
             repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
@@ -212,7 +231,7 @@ fun Dhun(
     )
 
     val favoriteScale by animateFloatAsState(
-        targetValue = if (isFavorite) 1.15f else 1.0f,
+        targetValue = if (isFavorite) 1.12f else 1.0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "favorite_scale"
     )
@@ -220,72 +239,76 @@ fun Dhun(
     val cleanedTitle = remember(song.title, song.filePath) {
         SmartTitleCleaner.cleanTitle(song.title, song.filePath)
     }
+    val cleanedArtist = remember(song.artist) {
+        SmartTitleCleaner.cleanArtist(song.artist).ifBlank { "Unknown Artist" }
+    }
+    val parsedArtists = remember(song.artist, song.title) {
+        ArtistParserUtil.splitArtists(song.artist, song.title)
+    }
     val playingFromLabel = remember(uiState.queueSourceTitle, song.folderName) {
-        uiState.queueSourceTitle.ifBlank { song.folderName.ifBlank { "Music Library" } }
+        uiState.queueSourceTitle.ifBlank { song.folderName.ifBlank { "All Tracks" } }
     }
 
-    val isLightFallback = MaterialTheme.colorScheme.background.luminance() > 0.5f && song.albumArtUri == null
-    val rootBackdropColor = if (isLightFallback) MaterialTheme.colorScheme.background else Color(0xFF060807)
+    val onArtistClick: () -> Unit = {
+        if (parsedArtists.size > 1) {
+            showMultipleArtistsSheet = true
+        } else {
+            val targetArtist = parsedArtists.firstOrNull() ?: cleanedArtist
+            val allSongs = uiState.allSongsList.ifEmpty { uiState.songList }
+            val matchingSongs = allSongs.filter { s ->
+                ArtistParserUtil.splitArtists(s.artist, s.title)
+                    .any { it.equals(targetArtist, ignoreCase = true) } ||
+                    s.artist.equals(targetArtist, ignoreCase = true)
+            }
+            viewModel.openCategoryAndClosePlayer(targetArtist, "ARTIST", matchingSongs)
+        }
+    }
+
+    // Clamp extreme system font scaling slightly inside fixed-height player chrome
+    val baseDensity = LocalDensity.current
+    val playerDensity = remember(baseDensity) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale.coerceIn(0.92f, 1.06f)
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, sheetOffsetY.value.roundToInt()) }
-            .background(rootBackdropColor)
+            .background(NowPlayingBackdropBase)
             .pointerInput(Unit) {}
     ) {
         DhunArtBackdrop(
             song = song,
             animatedDominant = animatedDominant,
-            animatedVibrant = animatedVibrant,
+            animatedVibrant = safeAccent,
             bgScale = bgScale
         )
 
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Transparent)
+        CompositionLocalProvider(
+            LocalDensity provides playerDensity,
+            LocalContentColor provides Color.White
         ) {
-            val totalWidth = maxWidth
-            val totalHeight = maxHeight
-
-            val isWideOrTablet = totalWidth >= 580.dp && (totalWidth / totalHeight) > 0.72f
-            val isLandscapeLayout = isLandscape || isWideOrTablet || (totalWidth > totalHeight * 1.15f)
-            val isCompactHeight = totalHeight < 680.dp
-            val isVeryCompactHeight = totalHeight < 580.dp
-
-            val maxPortraitArtHeight = when {
-                isVeryCompactHeight -> (totalHeight * 0.34f).coerceIn(160.dp, 220.dp)
-                isCompactHeight -> (totalHeight * 0.40f).coerceIn(220.dp, 290.dp)
-                else -> minOf(totalWidth - 32.dp, totalHeight * 0.46f, 410.dp)
-            }
-
-            val playButtonSize = when {
-                isVeryCompactHeight -> 58.dp
-                else -> 64.dp
-            }
-
-            val playIconSize = when {
-                isVeryCompactHeight -> 30.dp
-                else -> 34.dp
-            }
-
-            val skipButtonSize = when {
-                isVeryCompactHeight -> 48.dp
-                else -> 48.dp
-            }
-
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
+                val totalWidth = maxWidth
+                val totalHeight = maxHeight
+
+                val isWideOrTablet = totalWidth >= 580.dp && (totalWidth / totalHeight) > 0.72f
+                val isLandscapeLayout = isLandscape || isWideOrTablet || (totalWidth > totalHeight * 1.15f)
+                val gap = if (totalHeight < 700.dp) 10.dp else 14.dp
+
                 if (isLandscapeLayout) {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
@@ -311,7 +334,7 @@ fun Dhun(
                                     isLyricsLoading = uiState.isLyricsLoading,
                                     isKariModeEnabled = isKariModeEnabled,
                                     dominantColor = animatedDominant,
-                                    vibrantColor = animatedVibrant,
+                                    vibrantColor = safeAccent,
                                     onSeekTo = { pos -> viewModel.seekTo(pos) },
                                     onAdjustOffset = { delta -> viewModel.adjustLyricsOffset(delta) },
                                     onResetOffset = { viewModel.resetLyricsOffset() },
@@ -331,7 +354,7 @@ fun Dhun(
                                     auraGlowScale = auraGlowScale,
                                     auraGlowAlpha = auraGlowAlpha,
                                     animatedDominant = animatedDominant,
-                                    animatedVibrant = animatedVibrant,
+                                    safeAccent = safeAccent,
                                     onOpenInspector = { showAudioInspectorSheet = true }
                                 )
                             }
@@ -342,86 +365,76 @@ fun Dhun(
                                 .weight(1.25f)
                                 .fillMaxHeight()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 8.dp)
-                                .navigationBarsPadding(),
+                                .padding(horizontal = 8.dp),
                             verticalArrangement = Arrangement.SpaceEvenly,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            FadingMarqueeText(
-                                text = cleanedTitle,
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 21.sp,
-                                    lineHeight = 27.sp,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = true)
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                delayMillis = 2000L,
-                                enableFade = true,
-                                edgeGradientWidth = 12.dp,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(2.dp))
-
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(
-                                    text = SmartTitleCleaner.cleanArtist(song.artist).ifBlank { "Unknown Artist" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (isKariModeEnabled) animatedVibrant else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                IconButton(onClick = { viewModel.toggleFavorite(song.id) }) {
-                                    Icon(
-                                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Rounded.FavoriteBorder,
-                                        contentDescription = "Favorite",
-                                        tint = if (isFavorite) Color(0xFFFF3366) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                Column(modifier = Modifier.weight(1f)) {
+                                    FadingMarqueeText(
+                                        text = cleanedTitle,
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 20.sp,
+                                            lineHeight = 25.sp,
+                                            platformStyle = PlatformTextStyle(includeFontPadding = true)
+                                        ),
+                                        color = Color.White,
+                                        delayMillis = 2000L,
+                                        enableFade = true,
+                                        edgeGradientWidth = 12.dp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = cleanedArtist,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = Color.White.copy(alpha = 0.76f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
-                                            .size(26.dp)
-                                            .scale(favoriteScale)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable(onClick = onArtistClick)
                                     )
                                 }
-                            }
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                                NowPlayingFavoriteButton(
+                                    isFavorite = isFavorite,
+                                    safeAccent = safeAccent,
+                                    favoriteScale = favoriteScale,
+                                    onClick = { viewModel.toggleFavorite(song.id) }
+                                )
+                            }
 
                             SleekYouTubeMusicSeekBar(
                                 currentPosition = currentPosition,
                                 totalDuration = totalDuration,
-                                accentColor = if (isKariModeEnabled) animatedVibrant else MaterialTheme.colorScheme.primary,
+                                accentColor = safeAccent,
                                 onSeek = { viewModel.seekTo(it) }
                             )
-
-                            Spacer(modifier = Modifier.height(6.dp))
 
                             DhunPlaybackButtonsRow(
                                 uiState = uiState,
                                 viewModel = viewModel,
                                 isPlaying = isPlaying,
                                 repeatMode = repeatMode,
-                                isKariModeEnabled = isKariModeEnabled,
-                                animatedDominant = animatedDominant,
-                                animatedVibrant = animatedVibrant,
-                                playButtonSize = 62.dp,
-                                playIconSize = 34.dp,
-                                skipButtonSize = 48.dp,
-                                isCompactHeight = true,
+                                safeAccent = safeAccent,
+                                playButtonSize = 60.dp,
+                                playIconSize = 30.dp,
                                 arrangement = Arrangement.SpaceEvenly
                             )
-
-                            Spacer(modifier = Modifier.height(6.dp))
 
                             DhunLandscapeBottomShortcuts(
                                 uiState = uiState,
                                 viewModel = viewModel,
-                                animatedVibrant = animatedVibrant,
+                                safeAccent = safeAccent,
                                 sheetDragModifier = sheetDragModifier,
                                 onOpenQueue = {
                                     queueDrawerTab = 0
@@ -434,11 +447,10 @@ fun Dhun(
                         }
                     }
                 } else {
-                    // FLAGSHIP EDGE-TO-EDGE FULL-SCREEN PORTRAIT NOW PLAYING
+                    // ULTRA-CLEAN, COMPACT, BOX-FREE RESPONSIVE PORTRAIT NOW PLAYING
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (isVeryCompactHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                             .pointerInput(Unit) {
                                 detectVerticalDragGestures { change, dragAmount ->
                                     if (dragAmount < -22f) {
@@ -450,66 +462,56 @@ fun Dhun(
                             },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Centered swipe-down drag pill
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(sheetDragModifier)
-                                .padding(top = 6.dp, bottom = 2.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(36.dp)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.25f))
-                            )
-                        }
-
-                        // Clean Edge-to-Edge Top Navigation Bar (Collapse • PLAYING FROM • More Options Pill)
+                        // 1. Slim Top Bar (44.dp height, borderless, 20.dp horizontal padding)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(44.dp)
                                 .then(sheetDragModifier)
-                                .padding(horizontal = 10.dp, vertical = 2.dp),
+                                .padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(
-                                onClick = dismissSheet,
+                            Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .testTag("now_playing_collapse_btn")
+                                    .clip(CircleShape)
+                                    .clickable(onClick = dismissSheet)
+                                    .testTag("now_playing_collapse_btn"),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = "Collapse player",
                                     tint = Color.White,
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(28.dp)
                                 )
                             }
 
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(horizontal = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                    .padding(horizontal = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
                                     text = "PLAYING FROM",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
+                                        fontSize = 9.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = 1.1.sp
+                                        letterSpacing = 1.2.sp,
+                                        lineHeight = 12.sp
                                     ),
-                                    color = Color.White.copy(alpha = 0.62f),
-                                    maxLines = 1
+                                    color = Color.White.copy(alpha = 0.55f),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Text(
                                     text = playingFromLabel,
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        lineHeight = 16.sp
                                     ),
                                     color = Color.White,
                                     maxLines = 1,
@@ -526,42 +528,36 @@ fun Dhun(
                                     .testTag("now_playing_more_btn"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.08f),
-                                    border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.14f)),
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = "More options",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "More options",
+                                    tint = Color.White.copy(alpha = 0.90f),
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
 
-                        // Flexible Hero Artwork / Inline Karaoke Lyrics Zone
-                        Box(
+                        // 2. Fluid Hero Album Artwork Stage (dynamically sized to fit every phone screen)
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(if (!isVeryCompactHeight) Modifier.weight(1f) else Modifier.padding(vertical = 8.dp)),
+                                .weight(1f, fill = true),
                             contentAlignment = Alignment.Center
                         ) {
+                            val artSize = minOf(maxWidth - 40.dp, maxHeight - 16.dp, 328.dp)
+                                .coerceAtLeast(160.dp)
+
                             DhunPortraitArtCard(
                                 song = song,
                                 uiState = uiState,
                                 viewModel = viewModel,
                                 currentPosition = currentPosition,
-                                maxArtHeight = maxPortraitArtHeight,
+                                artSize = artSize,
                                 artScale = artScale,
                                 auraGlowScale = auraGlowScale,
                                 auraGlowAlpha = auraGlowAlpha,
                                 animatedDominant = animatedDominant,
-                                animatedVibrant = animatedVibrant,
+                                safeAccent = safeAccent,
                                 isInlineLyricsVisible = isInlineLyricsVisible,
                                 onToggleInlineLyrics = { isInlineLyricsVisible = !isInlineLyricsVisible },
                                 onSwipeNext = { viewModel.playNext() },
@@ -570,171 +566,107 @@ fun Dhun(
                             )
                         }
 
-                        // Track Title & Clickable Artist Pills (edge-to-edge 16dp horizontal padding)
-                        Column(
-                            modifier = Modifier.fillMaxWidth()
+                        Spacer(modifier = Modifier.height(gap))
+
+                        // 3. Clean Box-Free Track Info + Inline Heart Row (20.dp horizontal padding)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            FadingMarqueeText(
-                                text = cleanedTitle,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = if (isCompactHeight) 20.sp else 22.sp,
-                                    lineHeight = if (isCompactHeight) 26.sp else 28.sp,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = true)
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                delayMillis = 2000L,
-                                enableFade = true,
-                                edgeGradientWidth = 14.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                FadingMarqueeText(
+                                    text = cleanedTitle,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 21.sp,
+                                        lineHeight = 26.sp,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = true)
+                                    ),
+                                    color = Color.White,
+                                    delayMillis = 2000L,
+                                    enableFade = true,
+                                    edgeGradientWidth = 14.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(2.dp))
 
-                            val parsedArtists = remember(song.artist, song.title) {
-                                ArtistParserUtil.splitArtists(song.artist, song.title)
-                            }
-
-                            if (parsedArtists.isNotEmpty()) {
-                                LazyRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    items(parsedArtists, key = { it }) { artistName ->
-                                        Surface(
-                                            onClick = {
-                                                val allS = uiState.allSongsList.ifEmpty { uiState.songList }
-                                                val matchingSongs = allS.filter { s ->
-                                                    ArtistParserUtil.splitArtists(s.artist, s.title)
-                                                        .any { it.equals(artistName, ignoreCase = true) }
-                                                }
-                                                viewModel.openCategoryAndClosePlayer(artistName, "ARTIST", matchingSongs)
-                                            },
-                                            shape = CircleShape,
-                                            color = Color.White.copy(alpha = 0.08f),
-                                            border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.14f)),
-                                            modifier = Modifier.height(34.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Person,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(5.dp))
-                                                Text(
-                                                    text = artistName,
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Medium,
-                                                        platformStyle = PlatformTextStyle(includeFontPadding = true)
-                                                    ),
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                Row(
+                                Text(
+                                    text = cleanedArtist,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 19.sp
+                                    ),
+                                    color = Color.White.copy(alpha = 0.76f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            val artistName = song.artist
-                                            val allS = uiState.allSongsList.ifEmpty { uiState.songList }
-                                            val matchingSongs = allS.filter { s ->
-                                                ArtistParserUtil.splitArtists(s.artist, s.title)
-                                                    .any { it.equals(artistName, ignoreCase = true) }
-                                            }
-                                            viewModel.openCategoryAndClosePlayer(artistName, "ARTIST", matchingSongs)
-                                        },
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Person,
-                                        contentDescription = null,
-                                        tint = if (isKariModeEnabled) animatedVibrant else MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = SmartTitleCleaner.cleanArtist(song.artist).ifBlank { "Unknown Artist" },
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontSize = if (isCompactHeight) 14.sp else 15.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            platformStyle = PlatformTextStyle(includeFontPadding = true)
-                                        ),
-                                        color = if (isKariModeEnabled) animatedVibrant else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onArtistClick)
+                                        .testTag("now_playing_artist_btn")
+                                )
                             }
+
+                            NowPlayingFavoriteButton(
+                                isFavorite = isFavorite,
+                                safeAccent = safeAccent,
+                                favoriteScale = favoriteScale,
+                                onClick = { viewModel.toggleFavorite(song.id) }
+                            )
                         }
 
-                        Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
+                        Spacer(modifier = Modifier.height(gap))
 
-                        // Balanced Non-Clipped 3-Pill Row (Like • Hi-Res/Codec • Up Next)
-                        DhunActionPillRow(
+                        // 4. Compact Borderless Audio-Info & Queue Strip (30.dp height)
+                        DhunAudioQueueStrip(
                             song = song,
                             uiState = uiState,
                             viewModel = viewModel,
-                            isFavorite = isFavorite,
-                            animatedVibrant = animatedVibrant,
+                            safeAccent = safeAccent,
                             onOpenAudioInspector = { showAudioInspectorSheet = true },
                             onOpenQueue = {
                                 queueDrawerTab = 0
                                 isQueueDrawerExpanded = true
-                            }
+                            },
+                            modifier = Modifier.padding(horizontal = 20.dp)
                         )
 
-                        Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 12.dp))
+                        Spacer(modifier = Modifier.height(gap))
 
-                        // Edge-to-Edge Seekbar
+                        // 5. Slim Precision Seekbar (SonicletSlimSlider)
                         SleekYouTubeMusicSeekBar(
                             currentPosition = currentPosition,
                             totalDuration = totalDuration,
-                            accentColor = if (isKariModeEnabled) animatedVibrant else MaterialTheme.colorScheme.primary,
+                            accentColor = safeAccent,
                             onSeek = { viewModel.seekTo(it) },
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                            modifier = Modifier.padding(horizontal = 20.dp)
                         )
 
-                        Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 14.dp))
+                        Spacer(modifier = Modifier.height(gap))
 
-                        // Edge-to-Edge Main Transport Controls
+                        // 6. Balanced Primary Transport Row
                         DhunPlaybackButtonsRow(
                             uiState = uiState,
                             viewModel = viewModel,
                             isPlaying = isPlaying,
                             repeatMode = repeatMode,
-                            isKariModeEnabled = isKariModeEnabled,
-                            animatedDominant = animatedDominant,
-                            animatedVibrant = animatedVibrant,
-                            playButtonSize = playButtonSize,
-                            playIconSize = playIconSize,
-                            skipButtonSize = skipButtonSize,
-                            isCompactHeight = isCompactHeight,
+                            safeAccent = safeAccent,
+                            playButtonSize = 66.dp,
+                            playIconSize = 32.dp,
                             arrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                            modifier = Modifier.padding(horizontal = 20.dp)
                         )
 
-                        Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 12.dp))
+                        Spacer(modifier = Modifier.height(gap))
 
-                        // Edge-to-Edge Minimal Borderless Bottom Utility Bar
+                        // 7. Compact Borderless Bottom Action Dock
                         DhunBottomUtilityBar(
                             uiState = uiState,
+                            safeAccent = safeAccent,
                             isInlineLyricsVisible = isInlineLyricsVisible,
                             onToggleLyrics = { isInlineLyricsVisible = !isInlineLyricsVisible },
                             onOpenAudioFx = { showQuickAudioFxSheet = true },
@@ -745,7 +677,8 @@ fun Dhun(
                                     currentLyrics[activeLyricIndex].text
                                 } else null
                                 StoryShareCardGenerator.generateAndShare(context, song, currentLine)
-                            }
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -762,7 +695,7 @@ fun Dhun(
             viewModel = viewModel,
             currentPosition = currentPosition,
             animatedDominant = animatedDominant,
-            animatedVibrant = animatedVibrant,
+            animatedVibrant = safeAccent,
             onDismissSheet = { isQueueDrawerExpanded = false },
             onDismissPlayer = dismissSheet,
             modifier = Modifier.zIndex(10f)
@@ -792,4 +725,47 @@ fun Dhun(
         onShowMultipleArtistsChange = { showMultipleArtistsSheet = it },
         onDismissPlayer = dismissSheet
     )
+}
+
+/**
+ * Tactile 40.dp borderless CircleShape Favorite button inside a 48.dp touch target.
+ */
+@Composable
+private fun NowPlayingFavoriteButton(
+    isFavorite: Boolean,
+    safeAccent: Color,
+    favoriteScale: Float,
+    onClick: () -> Unit
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (isFavorite) safeAccent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
+        animationSpec = tween(180),
+        label = "favorite_bg"
+    )
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("now_playing_like_pill"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(bgColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                tint = if (isFavorite) safeAccent else Color.White,
+                modifier = Modifier
+                    .size(20.dp)
+                    .scale(favoriteScale)
+            )
+        }
+    }
 }

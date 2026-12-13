@@ -18,7 +18,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,17 +28,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
@@ -47,6 +43,7 @@ import com.kexora.soniclet.database.Song
 import com.kexora.soniclet.lyrics.TimeSyncedKaraokeView
 import com.kexora.soniclet.ui.components.player.AudioFidelityInspectorBar
 import com.kexora.soniclet.ui.components.player.FallbackAlbumArt
+import com.kexora.soniclet.ui.theme.NowPlayingBackdropBase
 import com.kexora.soniclet.utils.CompatBlurTransformation
 import com.kexora.soniclet.utils.CustomArtworkManager
 import kotlinx.coroutines.launch
@@ -54,10 +51,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * 100% Opaque Dynamic Blur Backdrop for Now Playing — zero bleed-through from underlying screens.
- * Renders a solid Color(0xFF070B09) base, heavily blurred full-bleed album artwork
- * (Modifier.blur(56.dp) on Android 12+ and FastBlurUtil bitmap blur on Android 11-),
- * and a smooth vertical dark frosted gradient scrim.
+ * 100% Opaque Ambient Blur Backdrop for Now Playing.
+ * Renders a deep opaque #080A09 base, subtle album color wash, heavily blurred (56.dp)
+ * full-bleed artwork, and a smooth dark vertical scrim (0.72f top -> 0.88f bottom)
+ * so white typography and high-contrast controls remain razor-sharp on bright,
+ * colorful, or pitch-black covers alike.
  */
 @Composable
 fun DhunArtBackdrop(
@@ -67,54 +65,25 @@ fun DhunArtBackdrop(
     bgScale: Float
 ) {
     val context = LocalContext.current
-    val isAppLightMode = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val hasArtwork = song.albumArtUri != null
 
-    if (!hasArtwork && isAppLightMode) {
-        // Light Mode fallback when track has no cover art: clean semantic canvas with soft accent crown glow
-        val baseLight = MaterialTheme.colorScheme.background
-        val primary = MaterialTheme.colorScheme.primary
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(baseLight)
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.00f to primary.copy(alpha = 0.12f),
-                            0.28f to primary.copy(alpha = 0.04f),
-                            0.65f to Color.Transparent,
-                            1.00f to Color.Transparent
-                        )
-                    )
-                )
-        )
-        return
-    }
-
-    val solidBase = Color(0xFF060807)
-
-    // Layer 1: 100% opaque OLED base — guarantees zero bleed-through from Home/Songs/MiniPlayer
+    // Layer 1: Deep opaque #080A09 base — guarantees zero bleed-through from underlying screens
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(solidBase)
+            .background(NowPlayingBackdropBase)
     )
 
-    // Layer 2: Ambient color wash for instant frame-1 color richness
+    // Layer 2: Subtle ambient album color wash for instant frame-1 richness
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        animatedDominant.copy(alpha = 0.34f),
-                        animatedVibrant.copy(alpha = 0.16f),
-                        solidBase
+                        animatedDominant.copy(alpha = 0.28f),
+                        animatedVibrant.copy(alpha = 0.14f),
+                        NowPlayingBackdropBase
                     )
                 )
             )
@@ -150,16 +119,16 @@ fun DhunArtBackdrop(
         )
     }
 
-    // Layer 4: Smooth vertical dark frosted gradient scrim (crisp contrast + dynamic album glow)
+    // Layer 4: Smooth dark vertical scrim (0.72f top -> 0.88f bottom) for guaranteed legibility
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xA6060807),
-                        Color(0xCC060807),
-                        Color(0xF5060807)
+                    colorStops = arrayOf(
+                        0.00f to NowPlayingBackdropBase.copy(alpha = 0.72f),
+                        0.50f to NowPlayingBackdropBase.copy(alpha = 0.80f),
+                        1.00f to NowPlayingBackdropBase.copy(alpha = 0.88f)
                     )
                 )
             )
@@ -167,7 +136,7 @@ fun DhunArtBackdrop(
 }
 
 /**
- * Flagship Edge-to-Edge Portrait 1:1 Cover Art card with ambient radial glow, glass hairline rim,
+ * Responsive Portrait 1:1 Hero Cover Art Stage with soft shadow, hairline 0.5.dp glass rim,
  * horizontal swipe track skipping, and tap-to-toggle inline time-synced Karaoke Lyrics.
  */
 @Composable
@@ -176,12 +145,12 @@ fun DhunPortraitArtCard(
     uiState: MusicUiState,
     viewModel: MusicViewModel,
     currentPosition: Long,
-    maxArtHeight: Dp,
+    artSize: Dp,
     artScale: Float,
     auraGlowScale: Float,
     auraGlowAlpha: Float,
     animatedDominant: Color,
-    animatedVibrant: Color,
+    safeAccent: Color,
     isInlineLyricsVisible: Boolean,
     onToggleInlineLyrics: () -> Unit,
     onSwipeNext: () -> Unit,
@@ -194,7 +163,7 @@ fun DhunPortraitArtCard(
     val horizontalOffsetX = remember { Animatable(0f) }
     val swipeThresholdPx = with(density) { 64.dp.toPx() }
     val maxDragPx = with(density) { 92.dp.toPx() }
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(22.dp)
 
     LaunchedEffect(song.id) {
         horizontalOffsetX.snapTo(0f)
@@ -226,7 +195,7 @@ fun DhunPortraitArtCard(
                     isLyricsLoading = uiState.isLyricsLoading,
                     isKariModeEnabled = uiState.isKariModeEnabled,
                     dominantColor = animatedDominant,
-                    vibrantColor = animatedVibrant,
+                    vibrantColor = safeAccent,
                     onSeekTo = { pos -> viewModel.seekTo(pos) },
                     onAdjustOffset = { delta -> viewModel.adjustLyricsOffset(delta) },
                     onResetOffset = { viewModel.resetLyricsOffset() },
@@ -240,56 +209,50 @@ fun DhunPortraitArtCard(
             } else {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp)
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    // Soft ambient radial glow behind artwork
+                    // Subtle ambient radial glow behind artwork
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .sizeIn(maxHeight = maxArtHeight)
-                            .aspectRatio(1f, matchHeightConstraintsFirst = false)
+                            .size(artSize)
                             .scale(auraGlowScale)
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
                                     colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                         listOf(
-                                            animatedDominant.copy(alpha = auraGlowAlpha * 0.80f),
-                                            animatedVibrant.copy(alpha = auraGlowAlpha * 0.35f),
+                                            animatedDominant.copy(alpha = auraGlowAlpha * 0.65f),
+                                            safeAccent.copy(alpha = auraGlowAlpha * 0.25f),
                                             Color.Transparent
                                         )
                                     } else {
                                         listOf(
-                                            animatedDominant.copy(alpha = auraGlowAlpha * 0.60f),
-                                            animatedVibrant.copy(alpha = auraGlowAlpha * 0.28f),
+                                            animatedDominant.copy(alpha = auraGlowAlpha * 0.45f),
+                                            safeAccent.copy(alpha = auraGlowAlpha * 0.20f),
                                             Color.Transparent
                                         )
                                     }
                                 )
                             )
-                            .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(38.dp) else Modifier)
+                            .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(36.dp) else Modifier)
                     )
 
-                    // Clean 1:1 squircle album cover (zero stray badges, crisp glass hairline rim)
+                    // Crisp 1:1 Hero Artwork Card (22.dp corners, 18.dp shadow, 0.5.dp glass rim)
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .sizeIn(maxHeight = maxArtHeight)
-                            .aspectRatio(1f, matchHeightConstraintsFirst = false)
+                            .size(artSize)
                             .offset { IntOffset(horizontalOffsetX.value.roundToInt(), 0) }
                             .scale(artScale)
                             .shadow(
-                                elevation = 16.dp,
+                                elevation = 18.dp,
                                 shape = cardShape,
-                                spotColor = animatedDominant.copy(alpha = 0.50f),
+                                spotColor = Color.Black.copy(alpha = 0.65f),
                                 ambientColor = Color.Black.copy(alpha = 0.55f)
                             )
                             .clip(cardShape)
                             .border(
-                                width = 1.dp,
-                                color = Color.White.copy(alpha = 0.14f),
+                                width = 0.5.dp,
+                                color = Color.White.copy(alpha = 0.10f),
                                 shape = cardShape
                             )
                             .pointerInput(song.id) {
@@ -378,16 +341,16 @@ fun DhunPortraitArtCard(
                                     FallbackAlbumArt(targetSong.title, modifier = Modifier.fillMaxSize())
                                 }
 
-                                // Subtle specular highlight on top edge
+                                // Subtle top glass sheen
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(26.dp)
+                                        .height(22.dp)
                                         .align(Alignment.TopCenter)
                                         .background(
                                             Brush.verticalGradient(
                                                 colors = listOf(
-                                                    Color.White.copy(alpha = 0.12f),
+                                                    Color.White.copy(alpha = 0.08f),
                                                     Color.Transparent
                                                 )
                                             )
@@ -416,10 +379,12 @@ fun DhunLandscapeArtCard(
     auraGlowScale: Float,
     auraGlowAlpha: Float,
     animatedDominant: Color,
-    animatedVibrant: Color,
+    safeAccent: Color,
     onOpenInspector: () -> Unit
 ) {
     val context = LocalContext.current
+    val cardShape = RoundedCornerShape(22.dp)
+    val artSize = minOf(totalWidth * 0.38f, totalHeight * 0.66f, 260.dp).coerceAtLeast(140.dp)
 
     Column(
         modifier = Modifier.fillMaxHeight(),
@@ -429,27 +394,17 @@ fun DhunLandscapeArtCard(
         Box(
             contentAlignment = Alignment.Center
         ) {
-            // Ambient Aura Glow behind artwork
             Box(
                 modifier = Modifier
-                    .size(minOf(totalWidth * 0.40f, totalHeight * 0.68f, 270.dp) * auraGlowScale)
+                    .size(artSize * auraGlowScale)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
-                            colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                listOf(
-                                    animatedDominant.copy(alpha = auraGlowAlpha),
-                                    animatedVibrant.copy(alpha = auraGlowAlpha * 0.5f),
-                                    Color.Transparent
-                                )
-                            } else {
-                                listOf(
-                                    animatedDominant.copy(alpha = auraGlowAlpha * 0.75f),
-                                    animatedVibrant.copy(alpha = auraGlowAlpha * 0.35f),
-                                    animatedVibrant.copy(alpha = 0.08f),
-                                    Color.Transparent
-                                )
-                            }
+                            colors = listOf(
+                                animatedDominant.copy(alpha = auraGlowAlpha * 0.65f),
+                                safeAccent.copy(alpha = auraGlowAlpha * 0.25f),
+                                Color.Transparent
+                            )
                         )
                     )
                     .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(32.dp) else Modifier)
@@ -457,15 +412,16 @@ fun DhunLandscapeArtCard(
 
             Box(
                 modifier = Modifier
-                    .sizeIn(
-                        maxWidth = minOf(totalWidth * 0.40f, totalHeight * 0.68f, 270.dp),
-                        maxHeight = minOf(totalHeight * 0.68f, 270.dp)
-                    )
-                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                    .size(artSize)
                     .scale(artScale)
-                    .clip(RoundedCornerShape(24.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
-                    .shadow(12.dp, RoundedCornerShape(24.dp), spotColor = animatedDominant.copy(alpha = 0.5f))
+                    .shadow(
+                        elevation = 16.dp,
+                        shape = cardShape,
+                        spotColor = Color.Black.copy(alpha = 0.65f),
+                        ambientColor = Color.Black.copy(alpha = 0.55f)
+                    )
+                    .clip(cardShape)
+                    .border(0.5.dp, Color.White.copy(alpha = 0.10f), cardShape)
                     .testTag("dhun_large_cover_art"),
                 contentAlignment = Alignment.Center
             ) {

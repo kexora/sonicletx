@@ -30,6 +30,9 @@ fun Kapar(
     onBack: (() -> Unit)? = null,
     titleText: String? = null,
     suggestionCandidates: List<String> = emptyList(),
+    isRadioConnected: Boolean = false,
+    onToggleRadioConnected: ((Boolean) -> Unit)? = null,
+    onReloadRadio: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     TopHeaderBar(
@@ -53,6 +56,9 @@ fun Kapar(
         onBack = onBack,
         titleText = titleText,
         suggestionCandidates = suggestionCandidates,
+        isRadioConnected = isRadioConnected,
+        onToggleRadioConnected = onToggleRadioConnected,
+        onReloadRadio = onReloadRadio,
         modifier = modifier
     )
 }

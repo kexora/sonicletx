@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kexora.soniclet.easteregg.MuhLoveNotificationScheduler
@@ -115,24 +116,20 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun installSplashScreen() {
-        setTheme(R.style.Theme_Soniclet)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                splashScreen.setOnExitAnimationListener { splashScreenView ->
-                    splashScreenView.remove()
-                }
-            } catch (_: Exception) {}
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
+        splashScreen.setKeepOnScreenCondition { false }
+        splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
+            splashScreenViewProvider.remove()
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+
+        // Read splash config synchronously BEFORE setContent so Frame 0 renders the exact tier & theme
+        val initialSplashSnapshot = com.kexora.soniclet.ui.components.splash.SplashFastCache.readSnapshot(this)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode =
@@ -190,27 +187,16 @@ class MainActivity : ComponentActivity() {
 
             val isOnboardingVisible = (uiState.isFirstLaunch && !isAudioGranted) || showReplayTour
             val isNowPlayingVisible = uiState.currentTab == NavigationTab.NOW_PLAYING && uiState.currentSong != null
-            val isNowPlayingDarkBackdrop = isNowPlayingVisible && (isDarkTheme || uiState.currentSong?.albumArtUri != null)
             val isDriveModeVisible = uiState.currentTab == NavigationTab.DRIVE_MODE
-            val isDarkSplashOverlayVisible = (showSplash || uiState.previewSplashTier != null) && (
-                isDarkTheme ||
-                    uiState.isSpecialModeEnabled ||
-                    uiState.previewSplashTier == com.kexora.soniclet.ui.components.splash.SonicletSplashTier.TIER_2_SPECIAL_MODE ||
-                    uiState.previewSplashTier == com.kexora.soniclet.ui.components.splash.SonicletSplashTier.TIER_3_SPECIAL_DATE
-                )
+            val isSplashOverlayVisible = showSplash || uiState.previewSplashTier != null
 
             val useLightStatusBars: Boolean
             val useLightNavBars: Boolean
             when {
-                isDarkSplashOverlayVisible || isOnboardingVisible || isNowPlayingDarkBackdrop || isDriveModeVisible -> {
-                    // Pure dark OLED screens always get crisp white system bar icons
+                isSplashOverlayVisible || isOnboardingVisible || isNowPlayingVisible || isDriveModeVisible -> {
+                    // Immersive dark screens (Now Playing, Drive Mode, Splash, Onboarding) ALWAYS get light bar icons
                     useLightStatusBars = false
                     useLightNavBars = false
-                }
-                isNowPlayingVisible && !isDarkTheme && uiState.currentSong?.albumArtUri == null -> {
-                    // Light Mode Now Playing fallback when track has no cover art
-                    useLightStatusBars = true
-                    useLightNavBars = true
                 }
                 uiState.backgroundMode == "CUSTOM" && !uiState.customBackgroundUri.isNullOrBlank() -> {
                     // Custom Wallpaper: switch to dark icons ONLY when post-dim luminance > 0.58f
@@ -251,7 +237,7 @@ class MainActivity : ComponentActivity() {
             val showMiniPlayer = uiState.currentTab != NavigationTab.DRIVE_MODE &&
                 uiState.currentSong != null &&
                 !showRadioMiniBanner &&
-                !(isOnRadioTab && isRadioConnectedAndPlaying)
+                !(isOnRadioTab && radioHostState.isRadioConnected)
             val hasBottomBar = showMiniPlayer || showRadioMiniBanner
 
             val configuration = LocalConfiguration.current
@@ -383,7 +369,9 @@ class MainActivity : ComponentActivity() {
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                                         ModalNavigationDrawer(
                                             drawerState = drawerState,
-                                            scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.65f),
+                                            scrimColor = androidx.compose.ui.graphics.Color.Black.copy(
+                                                alpha = if (isDarkTheme) 0.70f else 0.55f
+                                            ),
                                             drawerContent = {
                                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                                     AppSidebarDrawer(
@@ -538,6 +526,7 @@ class MainActivity : ComponentActivity() {
                         maxContentWidth = maxContentWidth,
                         showMiniPlayer = hasBottomBar,
                         showSplash = showSplash,
+                        initialSplashSnapshot = initialSplashSnapshot,
                         onSplashFinished = { showSplash = false },
                         showMiniPlayerAudioFxSheet = showMiniPlayerAudioFxSheet,
                         onDismissMiniPlayerAudioFxSheet = { showMiniPlayerAudioFxSheet = false },

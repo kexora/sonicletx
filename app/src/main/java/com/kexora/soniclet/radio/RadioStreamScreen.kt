@@ -81,6 +81,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -250,8 +252,7 @@ fun RadioStreamScreen(
     val cachedTracks by cacheManager.cachedTracks.collectAsStateWithLifecycle()
     val hostState by radioHost.state.collectAsStateWithLifecycle()
 
-    val surfaceBgColor = MaterialTheme.colorScheme.background
-    val webViewBgArgb = surfaceBgColor.toArgb()
+    val webViewBgArgb = android.graphics.Color.TRANSPARENT
 
     var showSavedTracksSheet by remember { mutableStateOf(false) }
 
@@ -287,25 +288,9 @@ fun RadioStreamScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(surfaceBgColor)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .testTag("radio_stream_screen")
     ) {
-        // Dedicated Native Top Control Bar with Connect Radio Pill Toggle + Play/Pause & Stop Controls
-        if (isActiveTab) {
-            RadioStreamControlBar(
-                hostState = hostState,
-                onToggleConnected = { connected -> radioHost.setRadioConnected(connected) },
-                onTogglePlayPause = { radioHost.onRadioTogglePlayPause() },
-                onStopRadio = { radioHost.stopBackgroundPlayback() },
-                modifier = Modifier.radioHorizontalTabSwipe(
-                    enabled = isActiveTab,
-                    onSwipeToPreviousTab = onSwipeToPreviousTab,
-                    onSwipeToNextTab = onSwipeToNextTab
-                )
-            )
-        }
-
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -504,10 +489,15 @@ fun RadioStreamScreen(
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val playingOfflineMsg = stringResource(R.string.radio_playing_offline_toast)
 
+        val isDarkSheet = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
         ModalBottomSheet(
             onDismissRequest = { showSavedTracksSheet = false },
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            scrimColor = Color.Black.copy(alpha = if (isDarkSheet) 0.70f else 0.55f),
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -927,8 +917,8 @@ private fun SavedOfflineTrackRow(
 }
 
 /**
- * Clean Disconnected Card shown when Connect Radio is OFF (default on app startup).
- * Loads zero WebView or background network resources until the user explicitly turns on Connect Radio.
+ * Clean, 100% box-free Disconnected State shown over Soniclet's unified ambient glow when Radio is OFF.
+ * Loads zero WebView or background network resources until the user turns Radio ON.
  */
 @Composable
 private fun RadioDisconnectedCard(
@@ -940,265 +930,98 @@ private fun RadioDisconnectedCard(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 24.dp, end = 24.dp, bottom = 100.dp),
+            .padding(start = 28.dp, end = 28.dp, bottom = 96.dp)
+            .testTag("radio_disconnected_card"),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("radio_disconnected_card")
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 32.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(76.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Radio,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Text(
-                    text = stringResource(R.string.radio_disconnected_title),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 20.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
-
-                Text(
-                    text = stringResource(R.string.radio_disconnected_subtitle),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.5.sp,
-                        lineHeight = 20.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Button(
-                    onClick = onConnect,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("radio_connect_cta_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PowerSettingsNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.radio_connect_button),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                }
-
-                if (savedTracksCount > 0) {
-                    TextButton(
-                        onClick = onOpenSavedTracks,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("radio_disconnected_saved_tracks_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.OfflinePin,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "${stringResource(R.string.radio_saved_tracks_sheet_title)} ($savedTracksCount)",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Dedicated native top pill control bar for Soniclet Radio featuring the master
- * **Connect Radio** toggle switch (OFF by default) plus explicit Play/Pause and
- * one-tap Stop Radio controls whenever connected.
- */
-@Composable
-private fun RadioStreamControlBar(
-    hostState: RadioHostState,
-    onToggleConnected: (Boolean) -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onStopRadio: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isConnected = hostState.isRadioConnected
-    val isRadioActive = isConnected && (hostState.isRadioPlaying || hostState.isRadioSessionActive)
-    val titleText = if (isConnected && hostState.hasRenderedContent) {
-        hostState.currentTitle.ifBlank { stringResource(R.string.radio_connect_toggle_label) }
-    } else {
-        stringResource(R.string.radio_connect_toggle_label)
-    }
-    val statusText = when {
-        !isConnected -> stringResource(R.string.radio_disconnected_status)
-        hostState.isRadioPlaying -> stringResource(R.string.radio_status_live)
-        hostState.isRadioSessionActive -> stringResource(R.string.radio_status_paused)
-        hostState.hasRenderedContent -> stringResource(R.string.radio_status_ready)
-        else -> stringResource(R.string.radio_connected_status)
-    }
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .testTag("radio_control_bar"),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isConnected) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-            }
-        ),
-        tonalElevation = 2.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(76.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (isConnected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                        }
-                    ),
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Radio,
                     contentDescription = null,
-                    tint = if (isConnected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(20.dp)
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(36.dp)
                 )
             }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = titleText,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (hostState.isRadioPlaying || isConnected) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 11.sp
-                    ),
-                    color = if (isConnected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(modifier = Modifier.height(2.dp))
 
-            if (isConnected && hostState.hasRenderedContent) {
-                IconButton(
-                    onClick = onTogglePlayPause,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                        contentColor = MaterialTheme.colorScheme.primary
-                    ),
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("radio_play_pause_button")
-                ) {
-                    Icon(
-                        imageVector = if (hostState.isRadioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(
-                            if (hostState.isRadioPlaying) R.string.radio_cd_pause else R.string.radio_cd_play
-                        ),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            if (isRadioActive) {
-                IconButton(
-                    onClick = onStopRadio,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                    ),
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("radio_stop_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Stop,
-                        contentDescription = stringResource(R.string.radio_cd_stop),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Switch(
-                checked = isConnected,
-                onCheckedChange = onToggleConnected,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary
+            Text(
+                text = stringResource(R.string.radio_disconnected_title),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 20.sp
                 ),
-                modifier = Modifier.testTag("radio_connect_toggle")
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
             )
+
+            Text(
+                text = stringResource(R.string.radio_disconnected_subtitle),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Button(
+                onClick = onConnect,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("radio_connect_cta_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PowerSettingsNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.radio_connect_button),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+            }
+
+            if (savedTracksCount > 0) {
+                TextButton(
+                    onClick = onOpenSavedTracks,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("radio_disconnected_saved_tracks_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OfflinePin,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${stringResource(R.string.radio_saved_tracks_sheet_title)} ($savedTracksCount)",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
     }
 }

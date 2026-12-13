@@ -43,9 +43,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.kexora.soniclet.ui.components.common.SonicletSlimSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -205,7 +205,7 @@ fun SpecialModeSettingsSubPage(
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            Switch(
+            SonicletSlimSwitch(
                 checked = isSpecialModeEnabled,
                 onCheckedChange = { onToggleSpecialMode(it) }
             )
@@ -567,7 +567,7 @@ private fun SpecialDateEdgeRow(
 
         Spacer(modifier = Modifier.width(2.dp))
 
-        Switch(
+        SonicletSlimSwitch(
             checked = entry.isEnabled,
             onCheckedChange = onToggleEnabled
         )

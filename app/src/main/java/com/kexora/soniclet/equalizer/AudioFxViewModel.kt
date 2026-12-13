@@ -764,6 +764,7 @@ internal class AudioFxViewModel(
 
     fun updateSpecialDates(entries: List<com.kexora.soniclet.easteregg.SpecialDateEntry>) {
         MuhLoveRegistry.saveSpecialDateEntries(vm.context, entries)
+        com.kexora.soniclet.ui.components.splash.SplashFastCache.updateSpecialDates(vm.context, entries)
         val special = if (vm._uiState.value.isMohModeActivated) {
             MuhLoveRegistry.getTodaySpecialDate(customEntries = entries)
         } else null

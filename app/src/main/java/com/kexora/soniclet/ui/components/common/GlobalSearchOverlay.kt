@@ -173,15 +173,15 @@ fun GlobalSearchOverlay(
 
     val playerBottomPad = LocalPlayerBottomPadding.current
     val bottomPadding = remember(playerBottomPad) {
-        maxOf(110.dp, playerBottomPad + 16.dp)
+        maxOf(115.dp, playerBottomPad + 16.dp)
     }
 
-    val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val frostedScrimColor = MaterialTheme.colorScheme.background.copy(alpha = 0.96f)
+    val solidBackground = MaterialTheme.colorScheme.background
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .background(solidBackground)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -192,40 +192,7 @@ fun GlobalSearchOverlay(
             }
             .testTag("global_search_overlay")
     ) {
-        // Layer 1: Subtle blurred current album-art backdrop (Android 12+ RenderEffect blur)
-        val currentArtworkUri = uiState.currentSong?.albumArtUri
-        if (currentArtworkUri != null) {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(currentArtworkUri)
-                    .size(256)
-                    .crossfade(false)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Modifier.blur(24.dp)
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .graphicsLayer { alpha = if (isDarkSurface) 0.24f else 0.10f }
-            )
-        }
-
-        // Layer 2: Rich opaque frosted glass scrim so Home never bleeds through
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(frostedScrimColor)
-        )
-
-        // Layer 3: Search Content
+        // Layer 1: Opaque Search Content (zero bleed-through from Home/Library)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -327,7 +294,7 @@ private fun SearchTopPillBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -336,7 +303,7 @@ private fun SearchTopPillBar(
             modifier = Modifier
                 .size(46.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .testTag("search_back_button")
         ) {
             Icon(
@@ -349,8 +316,7 @@ private fun SearchTopPillBar(
 
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
-            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.26f)),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier
                 .weight(1f)
                 .height(46.dp)
@@ -378,7 +344,7 @@ private fun SearchTopPillBar(
                         Text(
                             text = "Search songs, artists, albums...",
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -433,7 +399,7 @@ private fun SearchScopeChipsRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -458,7 +424,7 @@ private fun SearchScopeChipsRow(
                 color = if (isSelected) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)
+                    MaterialTheme.colorScheme.surfaceContainerHigh
                 },
                 contentColor = if (isSelected) {
                     MaterialTheme.colorScheme.onPrimary
@@ -540,7 +506,7 @@ private fun EmptyQueryDiscoveryView(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -569,14 +535,13 @@ private fun EmptyQueryDiscoveryView(
 
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(recentSearches, key = { "recent_q_$it" }) { searchItem ->
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-                                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .clickable { onSelectQuery(searchItem) }
@@ -638,14 +603,14 @@ private fun EmptyQueryDiscoveryView(
                             fontSize = 14.5.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 12.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(topArtists, key = { "top_art_${it.first}" }) { (artistName, songs) ->
@@ -670,7 +635,7 @@ private fun EmptyQueryDiscoveryView(
                         fontSize = 14.5.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
                 )
             }
 
@@ -680,7 +645,7 @@ private fun EmptyQueryDiscoveryView(
                     isSelected = song.id == uiState.currentSong?.id,
                     isPlaying = song.id == uiState.currentSong?.id && uiState.isPlaying,
                     isFavorite = uiState.favoriteSongIds.contains(song.id),
-                    horizontalPadding = 12.dp,
+                    horizontalPadding = 16.dp,
                     verticalPadding = 4.dp,
                     onSongClick = { onPlaySong(song, quickSuggestions) },
                     onToggleFavorite = { viewModel.toggleFavorite(song.id) },
@@ -1048,7 +1013,7 @@ private fun EmptySearchResultsView(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

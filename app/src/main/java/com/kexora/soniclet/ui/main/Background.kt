@@ -87,40 +87,48 @@ fun AppBackground(
     )
 
     if (uiState.isKariModeEnabled && uiState.backgroundMode != "CUSTOM") {
-        // Silky multi-stop vertical + radial ambient glow over the theme's base canvas (zero banding!)
-        val glowSource = if (uiState.currentSong != null && uiState.kariDominantColor != null) {
+        // Silky multi-stop radial + vertical ambient glow over the theme's base canvas (zero seams/muddy washes)
+        val rawGlowSource = if (uiState.currentSong != null && uiState.kariDominantColor != null) {
             Color(uiState.kariDominantColor)
         } else {
             primaryColor
         }
-        val intensityScale = (uiState.kariOpacity / 0.60f).coerceIn(0.45f, 1.35f) *
-            if (isDarkTheme) 1.0f else 0.72f
+        // In Light Mode, prevent dark/brownish album covers from casting a muddy grey tint over #F7F8FA
+        val glowSource = if (isDarkTheme) {
+            rawGlowSource
+        } else {
+            androidx.compose.ui.graphics.lerp(rawGlowSource, primaryColor, 0.35f)
+        }
+        val normalizedOpacity = uiState.kariOpacity.coerceIn(0.2f, 1.0f)
+        val maxPeakAlpha = if (isDarkTheme) 0.28f else 0.14f
+        val radialPeak = (maxPeakAlpha * 0.65f * normalizedOpacity).coerceIn(0f, maxPeakAlpha * 0.72f)
+        val verticalPeak = (maxPeakAlpha * 0.48f * normalizedOpacity).coerceIn(0f, maxPeakAlpha * 0.52f)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    // Soft radial crown glow behind top header & tabs
+                    // Seamless radial crown glow behind top header & tabs
                     drawRect(
                         brush = Brush.radialGradient(
                             colorStops = arrayOf(
-                                0.00f to glowSource.copy(alpha = (0.14f * intensityScale).coerceIn(0f, 0.24f)),
-                                0.35f to glowSource.copy(alpha = (0.06f * intensityScale).coerceIn(0f, 0.14f)),
-                                0.72f to glowSource.copy(alpha = (0.015f * intensityScale).coerceIn(0f, 0.05f)),
+                                0.00f to glowSource.copy(alpha = radialPeak),
+                                0.36f to glowSource.copy(alpha = radialPeak * 0.48f),
+                                0.72f to glowSource.copy(alpha = radialPeak * 0.12f),
                                 1.00f to Color.Transparent
                             ),
                             center = Offset(size.width * 0.5f, 0f),
-                            radius = size.width * 1.15f
+                            radius = size.width * 1.18f
                         )
                     )
-                    // Silky continuous vertical fade that melts invisibly into the base canvas
+                    // Continuous vertical fade melting invisibly into #060807 (Dark) or #F7F8FA (Light)
                     drawRect(
                         brush = Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.00f to glowSource.copy(alpha = (0.14f * intensityScale).coerceIn(0f, 0.22f)),
-                                0.18f to glowSource.copy(alpha = (0.07f * intensityScale).coerceIn(0f, 0.12f)),
-                                0.40f to glowSource.copy(alpha = (0.02f * intensityScale).coerceIn(0f, 0.05f)),
-                                0.62f to Color.Transparent,
+                                0.00f to glowSource.copy(alpha = verticalPeak),
+                                0.20f to glowSource.copy(alpha = verticalPeak * 0.48f),
+                                0.42f to glowSource.copy(alpha = verticalPeak * 0.14f),
+                                0.64f to Color.Transparent,
                                 1.00f to Color.Transparent
                             )
                         )

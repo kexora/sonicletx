@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kexora.soniclet.player.SleepTimerOption
 import com.kexora.soniclet.ui.components.common.MadeInIndiaFooter
+import com.kexora.soniclet.ui.components.common.SonicletSlimSwitch
 import com.kexora.soniclet.ui.components.player.SleepTimerDialog
 
 /**
@@ -77,10 +78,9 @@ fun PlaybackSettingsSubPage(
             title = "Gapless Playback",
             subtitle = "Zero silence between consecutive tracks for live & DJ albums",
             trailing = {
-                Switch(
+                SonicletSlimSwitch(
                     checked = isGaplessPlaybackEnabled,
-                    onCheckedChange = onSetGaplessPlaybackEnabled,
-                    colors = sonicletSwitchColors()
+                    onCheckedChange = onSetGaplessPlaybackEnabled
                 )
             },
             onClick = { onSetGaplessPlaybackEnabled(!isGaplessPlaybackEnabled) }
@@ -93,10 +93,9 @@ fun PlaybackSettingsSubPage(
             title = "Resume Last Playback Position",
             subtitle = "Remember timestamp when switching songs; off always starts at 0:00",
             trailing = {
-                Switch(
+                SonicletSlimSwitch(
                     checked = isResumeLastPositionEnabled,
-                    onCheckedChange = onSetResumeLastPositionEnabled,
-                    colors = sonicletSwitchColors()
+                    onCheckedChange = onSetResumeLastPositionEnabled
                 )
             },
             onClick = { onSetResumeLastPositionEnabled(!isResumeLastPositionEnabled) }
@@ -109,10 +108,9 @@ fun PlaybackSettingsSubPage(
             title = "DJ Track Crossfade",
             subtitle = "Smoothly blend track endings into upcoming songs",
             trailing = {
-                Switch(
+                SonicletSlimSwitch(
                     checked = isCrossfadeEnabled,
-                    onCheckedChange = onSetCrossfadeEnabled,
-                    colors = sonicletSwitchColors()
+                    onCheckedChange = onSetCrossfadeEnabled
                 )
             },
             onClick = { onSetCrossfadeEnabled(!isCrossfadeEnabled) }
@@ -194,10 +192,9 @@ fun PlaybackSettingsSubPage(
             title = "Play Together with Other Apps",
             subtitle = "Keep music playing alongside games, videos, or navigation",
             trailing = {
-                Switch(
+                SonicletSlimSwitch(
                     checked = playTogetherEnabled,
-                    onCheckedChange = onSetPlayTogetherEnabled,
-                    colors = sonicletSwitchColors()
+                    onCheckedChange = onSetPlayTogetherEnabled
                 )
             },
             onClick = { onSetPlayTogetherEnabled(!playTogetherEnabled) }
@@ -215,10 +212,9 @@ fun PlaybackSettingsSubPage(
                     title = "Smooth Audio Ducking",
                     subtitle = "Gently lower music volume when calls or notifications arrive",
                     trailing = {
-                        Switch(
+                        SonicletSlimSwitch(
                             checked = playTogetherFadeEnabled,
-                            onCheckedChange = onSetPlayTogetherFadeEnabled,
-                            colors = sonicletSwitchColors()
+                            onCheckedChange = onSetPlayTogetherFadeEnabled
                         )
                     },
                     onClick = { onSetPlayTogetherFadeEnabled(!playTogetherFadeEnabled) }
@@ -259,10 +255,9 @@ fun PlaybackSettingsSubPage(
             title = "Auto-Resume on Earphones",
             subtitle = "Resumes playback when wired 3.5mm or USB-C headphones plug in",
             trailing = {
-                Switch(
+                SonicletSlimSwitch(
                     checked = isAutoResumeOnPlugEnabled,
-                    onCheckedChange = onSetAutoResumeOnPlugEnabled,
-                    colors = sonicletSwitchColors()
+                    onCheckedChange = onSetAutoResumeOnPlugEnabled
                 )
             },
             onClick = { onSetAutoResumeOnPlugEnabled(!isAutoResumeOnPlugEnabled) }
@@ -275,10 +270,9 @@ fun PlaybackSettingsSubPage(
             title = "Auto-Play on Bluetooth",
             subtitle = "Starts playback automatically when paired with car audio or speakers",
             trailing = {
-                Switch(
+                SonicletSlimSwitch(
                     checked = isAutoPlayOnBluetoothEnabled,
-                    onCheckedChange = onSetAutoPlayOnBluetoothEnabled,
-                    colors = sonicletSwitchColors()
+                    onCheckedChange = onSetAutoPlayOnBluetoothEnabled
                 )
             },
             onClick = { onSetAutoPlayOnBluetoothEnabled(!isAutoPlayOnBluetoothEnabled) }
@@ -417,10 +411,9 @@ fun PlaybackSettingsSubPage(
             title = "WHO Volume Warning & Limiter",
             subtitle = "Warns on prolonged high-volume playback to protect hearing",
             trailing = {
-                Switch(
+                SonicletSlimSwitch(
                     checked = isHearingSafetyEnabled,
-                    onCheckedChange = onSetHearingSafetyEnabled,
-                    colors = sonicletSwitchColors()
+                    onCheckedChange = onSetHearingSafetyEnabled
                 )
             },
             onClick = { onSetHearingSafetyEnabled(!isHearingSafetyEnabled) }

@@ -214,7 +214,7 @@ fun AppSidebarDrawer(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                             .height(44.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -396,6 +396,7 @@ fun AppSidebarDrawer(
             // Queue • Sleep Timer • Drive Mode • Rescan • Equalizer
             // ==========================================
             if (searchQuery.isEmpty()) {
+                val accent = MaterialTheme.colorScheme.primary
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -406,7 +407,7 @@ fun AppSidebarDrawer(
                     QuickActionPill(
                         icon = Icons.AutoMirrored.Rounded.QueueMusic,
                         label = "Queue",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = accent,
                         isActive = currentTab == NavigationTab.QUEUE,
                         tag = "drawer_quick_queue",
                         onClick = {
@@ -418,9 +419,8 @@ fun AppSidebarDrawer(
                     QuickActionPill(
                         icon = Icons.Rounded.Timer,
                         label = "Timer",
-                        tint = Color(0xFF8B5CF6),
+                        tint = accent,
                         isActive = sleepTimerOption != SleepTimerOption.OFF,
-                        showActiveDot = sleepTimerOption != SleepTimerOption.OFF,
                         tag = "drawer_quick_timer",
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -431,7 +431,7 @@ fun AppSidebarDrawer(
                     QuickActionPill(
                         icon = Icons.Rounded.DirectionsCar,
                         label = "Drive",
-                        tint = Color(0xFFF59E0B),
+                        tint = accent,
                         isActive = currentTab == NavigationTab.DRIVE_MODE,
                         tag = "drawer_quick_drive",
                         onClick = {
@@ -443,7 +443,7 @@ fun AppSidebarDrawer(
                     QuickActionPill(
                         icon = Icons.Rounded.Refresh,
                         label = "Rescan",
-                        tint = Color(0xFF10B981),
+                        tint = accent,
                         isActive = isScanning,
                         iconRotation = if (isScanning) refreshRotation else 0f,
                         tag = "drawer_quick_rescan",
@@ -456,7 +456,7 @@ fun AppSidebarDrawer(
                     QuickActionPill(
                         icon = Icons.Rounded.Equalizer,
                         label = "EQ",
-                        tint = Color(0xFFEC4899),
+                        tint = accent,
                         isActive = isEqEnabled,
                         tag = "drawer_quick_eq",
                         onClick = {
@@ -492,12 +492,15 @@ fun AppSidebarDrawer(
                     val onClick: () -> Unit
                 )
 
+                val primaryAccent = MaterialTheme.colorScheme.primary
+                val neutralIcon = MaterialTheme.colorScheme.onSurfaceVariant
+
                 val libraryAndTools = listOf(
                     DrawerItem(
                         title = "Home Screen Widgets",
                         subtitle = "Vinyl, Pro & Compact widgets",
                         icon = Icons.Rounded.Widgets,
-                        iconTint = Color(0xFFA855F7),
+                        iconTint = neutralIcon,
                         groupTag = "LIBRARY & TOOLS",
                         testTag = "drawer_item_widgets",
                         onClick = {
@@ -508,7 +511,7 @@ fun AppSidebarDrawer(
                         title = "Audio Extractor",
                         subtitle = "Video to M4A converter",
                         icon = Icons.Rounded.MovieFilter,
-                        iconTint = Color(0xFFF43F5E),
+                        iconTint = neutralIcon,
                         groupTag = "LIBRARY & TOOLS",
                         testTag = "drawer_item_audio_extractor",
                         onClick = {
@@ -519,7 +522,7 @@ fun AppSidebarDrawer(
                         title = "Folders & Library",
                         subtitle = "Manage included folders",
                         icon = Icons.Rounded.Folder,
-                        iconTint = Color(0xFFEAB308),
+                        iconTint = neutralIcon,
                         groupTag = "LIBRARY & TOOLS",
                         testTag = "drawer_item_folders",
                         onClick = {
@@ -530,7 +533,7 @@ fun AppSidebarDrawer(
                         title = "Duplicate Cleaner",
                         subtitle = "Find & remove duplicate audio",
                         icon = Icons.Rounded.ContentCopy,
-                        iconTint = Color(0xFF06B6D4),
+                        iconTint = neutralIcon,
                         groupTag = "LIBRARY & TOOLS",
                         isSelected = currentTab == NavigationTab.DUPLICATES,
                         testTag = "drawer_item_duplicates",
@@ -542,10 +545,10 @@ fun AppSidebarDrawer(
                         title = "Hidden Items",
                         subtitle = "Excluded folders & tracks",
                         icon = Icons.Rounded.VisibilityOff,
-                        iconTint = Color(0xFFEC4899),
+                        iconTint = neutralIcon,
                         groupTag = "LIBRARY & TOOLS",
                         badge = if (excludedItemCount > 0) "$excludedItemCount" else null,
-                        badgeColor = Color(0xFFEC4899),
+                        badgeColor = primaryAccent,
                         isSelected = currentTab == NavigationTab.HIDDEN_ITEMS,
                         testTag = "drawer_item_hidden",
                         onClick = {
@@ -556,7 +559,7 @@ fun AppSidebarDrawer(
                         title = "Soniclet Wrapped",
                         subtitle = "Listening stats & history",
                         icon = Icons.Rounded.BarChart,
-                        iconTint = Color(0xFF6366F1),
+                        iconTint = neutralIcon,
                         groupTag = "LIBRARY & TOOLS",
                         isSelected = currentTab == NavigationTab.STATS,
                         testTag = "drawer_item_wrapped",
@@ -575,10 +578,10 @@ fun AppSidebarDrawer(
                         title = "Equalizer & Sound FX",
                         subtitle = if (isEqEnabled) "$selectedEqPresetName${if (isReverbEnabled) " • Reverb" else ""}" else "Off • 10-band studio EQ",
                         icon = Icons.Rounded.Equalizer,
-                        iconTint = Color(0xFFEC4899),
+                        iconTint = neutralIcon,
                         groupTag = "AUDIO & VISUALS",
                         badge = if (isEqEnabled) "ON" else null,
-                        badgeColor = Color(0xFF10B981),
+                        badgeColor = primaryAccent,
                         testTag = "drawer_item_equalizer",
                         onClick = {
                             onOpenSettingsSubPage(SettingsSubPage.EQUALIZER)
@@ -595,7 +598,7 @@ fun AppSidebarDrawer(
                             if (isEmpty()) append("Gapless, crossfade & safety")
                         },
                         icon = Icons.Rounded.PlayCircle,
-                        iconTint = Color(0xFF3B82F6),
+                        iconTint = neutralIcon,
                         groupTag = "AUDIO & VISUALS",
                         testTag = "drawer_item_playback",
                         onClick = {
@@ -612,7 +615,7 @@ fun AppSidebarDrawer(
                             else -> "${appTheme.name.lowercase().replaceFirstChar { it.uppercase() }} • AMOLED"
                         },
                         icon = Icons.Rounded.Palette,
-                        iconTint = Color(0xFFF97316),
+                        iconTint = neutralIcon,
                         groupTag = "AUDIO & VISUALS",
                         testTag = "drawer_item_appearance",
                         onClick = {
@@ -630,7 +633,7 @@ fun AppSidebarDrawer(
                             else append("Shake, flip & pocket controls")
                         },
                         icon = Icons.Rounded.ScreenRotation,
-                        iconTint = Color(0xFF14B8A6),
+                        iconTint = neutralIcon,
                         groupTag = "AUDIO & VISUALS",
                         testTag = "drawer_item_motion",
                         onClick = {
@@ -641,7 +644,7 @@ fun AppSidebarDrawer(
                         title = "Air & Touch Gestures",
                         subtitle = "Swipe back & volume edges",
                         icon = Icons.Rounded.Swipe,
-                        iconTint = Color(0xFF0EA5E9),
+                        iconTint = neutralIcon,
                         groupTag = "AUDIO & VISUALS",
                         testTag = "drawer_item_gestures",
                         onClick = {
@@ -652,10 +655,10 @@ fun AppSidebarDrawer(
                         title = radioTitle,
                         subtitle = radioSubtitle,
                         icon = Icons.Rounded.Radio,
-                        iconTint = Color(0xFF0EA5E9),
+                        iconTint = neutralIcon,
                         groupTag = "AUDIO & VISUALS",
                         badge = radioBadge,
-                        badgeColor = Color(0xFF0EA5E9),
+                        badgeColor = primaryAccent,
                         isSelected = currentTab == NavigationTab.RADIO,
                         testTag = "drawer_item_radio",
                         onClick = {
@@ -669,7 +672,7 @@ fun AppSidebarDrawer(
                         title = "App Permissions",
                         subtitle = "Audio & notification access",
                         icon = Icons.Rounded.Security,
-                        iconTint = Color(0xFF10B981),
+                        iconTint = neutralIcon,
                         groupTag = "APP & SUPPORT",
                         testTag = "drawer_item_permissions",
                         onClick = {
@@ -680,7 +683,7 @@ fun AppSidebarDrawer(
                         title = "User Guide",
                         subtitle = "Gestures, shortcuts & features",
                         icon = Icons.Rounded.MenuBook,
-                        iconTint = Color(0xFF64748B),
+                        iconTint = neutralIcon,
                         groupTag = "APP & SUPPORT",
                         testTag = "drawer_item_user_guide",
                         onClick = {
@@ -691,10 +694,10 @@ fun AppSidebarDrawer(
                         title = "About Soniclet",
                         subtitle = "Pure Offline Hi-Res Music",
                         icon = Icons.Rounded.Info,
-                        iconTint = Color(0xFF6366F1),
+                        iconTint = neutralIcon,
                         groupTag = "APP & SUPPORT",
                         badge = "v${BuildConfig.VERSION_NAME}",
-                        badgeColor = Color(0xFF10B981),
+                        badgeColor = primaryAccent,
                         testTag = "drawer_item_about",
                         onClick = {
                             onOpenSettingsSubPage(SettingsSubPage.ABOUT)
@@ -716,9 +719,9 @@ fun AppSidebarDrawer(
                             title = "✨ Secret MUH Studio Beat",
                             subtitle = "Dedicated with love 🐮💖",
                             icon = Icons.Rounded.Favorite,
-                            iconTint = Color(0xFFEC4899),
+                            iconTint = primaryAccent,
                             badge = "SECRET",
-                            badgeColor = Color(0xFFEC4899),
+                            badgeColor = primaryAccent,
                             onClick = {
                                 onOpenSettingsSubPage(SettingsSubPage.ABOUT)
                             }
@@ -825,7 +828,6 @@ private fun QuickActionPill(
     label: String,
     tint: Color,
     isActive: Boolean = false,
-    showActiveDot: Boolean = false,
     iconRotation: Float = 0f,
     tag: String,
     onClick: () -> Unit
@@ -834,38 +836,22 @@ private fun QuickActionPill(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Box(contentAlignment = Alignment.TopEnd) {
-            Surface(
-                onClick = onClick,
-                shape = CircleShape,
-                color = if (isActive) tint.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(
-                    width = 0.7.dp,
-                    color = if (isActive) tint.copy(alpha = 0.50f) else MaterialTheme.colorScheme.outlineVariant
-                ),
-                modifier = Modifier
-                    .size(44.dp)
-                    .testTag(tag)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = if (isActive) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-                        modifier = Modifier
-                            .size(20.dp)
-                            .then(if (iconRotation != 0f) Modifier.rotate(iconRotation) else Modifier)
-                    )
-                }
-            }
-
-            if (showActiveDot) {
-                Box(
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier
+                .size(44.dp)
+                .testTag(tag)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
-                        .padding(top = 2.dp, end = 2.dp)
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(tint)
+                        .size(20.dp)
+                        .then(if (iconRotation != 0f) Modifier.rotate(iconRotation) else Modifier)
                 )
             }
         }
@@ -962,7 +948,7 @@ private fun PillDrawerItemRow(
         if (badge != null) {
             Surface(
                 shape = CircleShape,
-                color = actualBadgeColor.copy(alpha = 0.16f),
+                color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.padding(start = 8.dp)
             ) {
                 Text(
@@ -971,7 +957,7 @@ private fun PillDrawerItemRow(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = actualBadgeColor,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
                     maxLines = 1
                 )

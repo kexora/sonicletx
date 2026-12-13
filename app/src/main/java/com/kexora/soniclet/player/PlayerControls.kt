@@ -1,31 +1,31 @@
 package com.kexora.soniclet.player
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,7 +37,10 @@ import com.kexora.soniclet.equalizer.*
 import com.kexora.soniclet.library.ShuffleMode
 import com.kexora.soniclet.settings.SettingsSubPage
 import com.kexora.soniclet.tools.*
+import com.kexora.soniclet.ui.components.common.SonicletSlimSlider
 import com.kexora.soniclet.ui.components.player.*
+import com.kexora.soniclet.ui.theme.NowPlayingHiResGold
+import com.kexora.soniclet.ui.theme.NowPlayingPlayIconDark
 
 fun formatDuration(durationMs: Long): String {
     val totalSeconds = (durationMs.coerceAtLeast(0L)) / 1000
@@ -47,8 +50,10 @@ fun formatDuration(durationMs: Long): String {
 }
 
 /**
- * Edge-to-edge ultra-sleek Seekbar & Progress Scrubber with glow halo,
- * live scrub preview badge, and tabular monospaced timestamps.
+ * Slim Precision Seekbar powered by SonicletSlimSlider:
+ * 4.5.dp CircleShape track (Color.White @ 0.18f inactive, safeAccent active),
+ * 14.dp circular thumb (expanding to 17.dp on drag), zero tick dots, and
+ * crisp tabular timestamps directly underneath (4.dp gap).
  */
 @Composable
 fun SleekYouTubeMusicSeekBar(
@@ -59,132 +64,58 @@ fun SleekYouTubeMusicSeekBar(
     modifier: Modifier = Modifier
 ) {
     var isDragging by remember { mutableStateOf(false) }
-    var dragPosition by remember { mutableFloatStateOf(0f) }
-    val displayPosition = if (isDragging) dragPosition.toLong() else currentPosition
-    val progressFraction = remember(displayPosition, totalDuration) {
-        if (totalDuration > 0) (displayPosition.toFloat() / totalDuration.toFloat()).coerceIn(0f, 1f)
-        else 0f
+    var dragPositionMs by remember { mutableFloatStateOf(0f) }
+
+    val safeDuration = totalDuration.coerceAtLeast(1L)
+    val displayPositionMs = if (isDragging) dragPositionMs.toLong() else currentPosition.coerceIn(0L, safeDuration)
+    val sliderValue = if (isDragging) {
+        dragPositionMs.coerceIn(0f, safeDuration.toFloat())
+    } else {
+        currentPosition.coerceIn(0L, safeDuration).toFloat()
     }
 
-    val animatedThumbRadius by animateFloatAsState(
-        targetValue = if (isDragging) 7.5f else 4f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "thumb_radius"
-    )
+    Column(modifier = modifier.fillMaxWidth()) {
+        SonicletSlimSlider(
+            value = sliderValue,
+            onValueChange = { nextMs ->
+                dragPositionMs = nextMs
+            },
+            valueRange = 0f..safeDuration.toFloat(),
+            enabled = totalDuration > 0L,
+            onDraggingChange = { dragging ->
+                isDragging = dragging
+            },
+            onValueChangeFinished = {
+                onSeek(dragPositionMs.toLong().coerceIn(0L, totalDuration.coerceAtLeast(0L)))
+            },
+            activeTrackColor = accentColor,
+            inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+            thumbColor = accentColor,
+            thumbRingColor = null,
+            trackHeight = 4.5.dp,
+            thumbDiameter = 14.dp,
+            draggingThumbDiameter = 17.dp,
+            touchHeight = 32.dp,
+            modifier = Modifier.testTag("now_playing_seekbar")
+        )
 
-    val animatedHaloRadius by animateFloatAsState(
-        targetValue = if (isDragging) 16f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "halo_radius"
-    )
+        Spacer(modifier = Modifier.height(4.dp))
 
-    val inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f)
-
-    Column(
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-                .pointerInput(totalDuration) {
-                    detectTapGestures { offset ->
-                        if (totalDuration > 0 && size.width > 0) {
-                            val newFraction = (offset.x / size.width).coerceIn(0f, 1f)
-                            val targetMs = (newFraction * totalDuration).toLong()
-                            onSeek(targetMs)
-                        }
-                    }
-                }
-                .pointerInput(totalDuration) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            isDragging = true
-                            if (totalDuration > 0 && size.width > 0) {
-                                val frac = (offset.x / size.width).coerceIn(0f, 1f)
-                                dragPosition = frac * totalDuration
-                            }
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            if (totalDuration > 0 && size.width > 0) {
-                                val frac = (change.position.x / size.width).coerceIn(0f, 1f)
-                                dragPosition = frac * totalDuration
-                            }
-                        },
-                        onDragEnd = {
-                            isDragging = false
-                            onSeek(dragPosition.toLong().coerceIn(0L, totalDuration))
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                        }
-                    )
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(34.dp)
-            ) {
-                val centerY = size.height / 2f
-                val trackHeightPx = if (isDragging) 4.dp.toPx() else 3.dp.toPx()
-                val totalWidthPx = size.width
-                val activeWidth = (totalWidthPx * progressFraction).coerceIn(0f, totalWidthPx)
-
-                // 1. Inactive Track Line
-                drawLine(
-                    color = inactiveTrackColor,
-                    start = Offset(0f, centerY),
-                    end = Offset(totalWidthPx, centerY),
-                    strokeWidth = trackHeightPx,
-                    cap = StrokeCap.Round
-                )
-
-                // 2. Active Track Line
-                if (activeWidth > 0f) {
-                    drawLine(
-                        color = accentColor,
-                        start = Offset(0f, centerY),
-                        end = Offset(activeWidth, centerY),
-                        strokeWidth = trackHeightPx,
-                        cap = StrokeCap.Round
-                    )
-                }
-
-                // 3. Thumb Outer Glow Halo (appears smoothly while scrubbing)
-                if (animatedHaloRadius > 0f) {
-                    drawCircle(
-                        color = accentColor.copy(alpha = 0.28f),
-                        radius = animatedHaloRadius.dp.toPx(),
-                        center = Offset(activeWidth, centerY)
-                    )
-                }
-
-                // 4. Thumb Handle
-                drawCircle(
-                    color = accentColor,
-                    radius = animatedThumbRadius.dp.toPx(),
-                    center = Offset(activeWidth, centerY)
-                )
-            }
-        }
-
-        // Tabular monospaced timestamps directly underneath (with live scrub preview highlight)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = formatDuration(displayPosition),
+                text = formatDuration(displayPositionMs),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.5.sp,
-                    fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (isDragging) FontWeight.SemiBold else FontWeight.Medium,
                     fontFeatureSettings = "tnum"
                 ),
-                color = if (isDragging) accentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                color = if (isDragging) accentColor else Color.White.copy(alpha = 0.76f),
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = formatDuration(totalDuration),
@@ -193,159 +124,107 @@ fun SleekYouTubeMusicSeekBar(
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum"
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                color = Color.White.copy(alpha = 0.76f),
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
 }
 
 /**
- * Balanced, non-clipped 3-pill edge-to-edge action row for Portrait Now Playing:
- * [Like]  [16-BIT • 44.1 kHz]  [Up Next]
- * Never overflows or clips the trailing "Up Next" pill on any screen width.
+ * Compact Borderless Audio-Info & Queue Strip (30.dp height, zero borders):
+ * Left: [Hi-Res / Audio Fidelity] tonal pill
+ * Right: [Up Next] tonal pill
  */
 @Composable
-fun DhunActionPillRow(
+fun DhunAudioQueueStrip(
     song: Song,
     uiState: MusicUiState,
     viewModel: MusicViewModel,
-    isFavorite: Boolean,
-    animatedVibrant: Color,
+    safeAccent: Color,
     onOpenAudioInspector: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val specs = uiState.currentSongAudioSpecs ?: viewModel.getAudioSpecs(song)
-    val likeScale by animateFloatAsState(
-        targetValue = if (isFavorite) 1.12f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "pill_like_scale"
-    )
-    val pillBg = Color.White.copy(alpha = 0.08f)
-    val pillBorder = Color.White.copy(alpha = 0.14f)
+    val isHiRes = specs.isHiRes || specs.bitDepth >= 24
+    val pillSurface = Color.White.copy(alpha = 0.08f)
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 1. Like / Favorite Pill
-        val likeColor = Color(0xFFFF3366)
+        // Left: Borderless Audio Fidelity Pill
         Surface(
             shape = CircleShape,
-            color = if (isFavorite) likeColor.copy(alpha = 0.18f) else pillBg,
-            border = BorderStroke(
-                width = 0.6.dp,
-                color = if (isFavorite) likeColor.copy(alpha = 0.50f) else pillBorder
-            ),
+            color = pillSurface,
+            border = null,
             modifier = Modifier
-                .height(34.dp)
+                .weight(1f, fill = false)
+                .height(30.dp)
                 .clip(CircleShape)
-                .clickable { viewModel.toggleFavorite(song.id) }
-                .testTag("now_playing_like_pill")
+                .clickable(onClick = onOpenAudioInspector)
+                .testTag("now_playing_audio_spec_pill")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
+                modifier = Modifier.padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
-                    imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = if (isFavorite) "Unlike" else "Like",
-                    tint = if (isFavorite) likeColor else Color.White,
-                    modifier = Modifier
-                        .size(15.dp)
-                        .scale(likeScale)
-                )
-                Text(
-                    text = if (isFavorite) "Liked" else "Like",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.sp,
-                        fontWeight = if (isFavorite) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    color = if (isFavorite) likeColor else Color.White,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-
-        // 2. Center Interactive Audio Fidelity / Hi-Res Pill (weighted to prevent right-edge clipping)
-        val isHiRes = specs.isHiRes || specs.bitDepth >= 24
-        val specAccent = if (isHiRes) Color(0xFFFFD54F) else animatedVibrant
-        Surface(
-            shape = CircleShape,
-            color = if (isHiRes) specAccent.copy(alpha = 0.14f) else pillBg,
-            border = BorderStroke(
-                width = 0.6.dp,
-                color = if (isHiRes) specAccent.copy(alpha = 0.42f) else pillBorder
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .height(34.dp)
-                .clip(CircleShape)
-                .clickable { onOpenAudioInspector() }
-                .testTag("now_playing_audio_spec_pill")
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(
                     imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = "Audio Fidelity Details",
-                    tint = if (isHiRes) specAccent else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(14.dp)
+                    contentDescription = "Audio quality details",
+                    tint = if (isHiRes) NowPlayingHiResGold else safeAccent,
+                    modifier = Modifier.size(13.dp)
                 )
-                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = "${specs.bitDepth}-BIT • ${specs.sampleRateFormatted}",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = if (isHiRes) specAccent else Color.White,
+                    color = Color.White.copy(alpha = 0.88f),
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        // 3. Up Next Queue Pill (always crisp & unclipped)
+        Spacer(modifier = Modifier.width(10.dp))
+
+        // Right: Borderless Up Next Pill
         Surface(
             shape = CircleShape,
-            color = pillBg,
-            border = BorderStroke(0.6.dp, pillBorder),
+            color = pillSurface,
+            border = null,
             modifier = Modifier
-                .height(34.dp)
+                .height(30.dp)
                 .clip(CircleShape)
-                .clickable { onOpenQueue() }
+                .clickable(onClick = onOpenQueue)
                 .testTag("now_playing_up_next_pill")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
+                modifier = Modifier.padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = "Up Next Queue",
-                    tint = Color.White,
-                    modifier = Modifier.size(15.dp)
+                    contentDescription = "Up Next queue",
+                    tint = Color.White.copy(alpha = 0.92f),
+                    modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = "Up Next",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
                     ),
-                    color = Color.White,
+                    color = Color.White.copy(alpha = 0.92f),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -355,7 +234,11 @@ fun DhunActionPillRow(
 }
 
 /**
- * Main playback buttons row (Shuffle, Skip Previous, Morphing Circle/Squircle Play/Pause, Skip Next, Repeat).
+ * Balanced Primary Transport Row:
+ * Shuffle (38.dp borderless circle) • Previous (30.dp pure white) •
+ * Play/Pause (66.dp morphing high-contrast button with #0A0C0B icon) •
+ * Next (30.dp pure white) • Repeat (38.dp borderless circle).
+ * Zero floating active dots.
  */
 @Composable
 fun DhunPlaybackButtonsRow(
@@ -363,19 +246,14 @@ fun DhunPlaybackButtonsRow(
     viewModel: MusicViewModel,
     isPlaying: Boolean,
     repeatMode: String,
-    isKariModeEnabled: Boolean,
-    animatedDominant: Color,
-    animatedVibrant: Color,
-    playButtonSize: Dp,
-    playIconSize: Dp,
-    skipButtonSize: Dp,
-    isCompactHeight: Boolean,
+    safeAccent: Color,
+    playButtonSize: Dp = 66.dp,
+    playIconSize: Dp = 32.dp,
     arrangement: Arrangement.Horizontal = Arrangement.SpaceBetween,
     modifier: Modifier = Modifier
 ) {
-    val activeAccent = if (isKariModeEnabled) animatedVibrant else MaterialTheme.colorScheme.primary
     val playCornerRadius by animateDpAsState(
-        targetValue = if (isPlaying) 20.dp else (playButtonSize / 2),
+        targetValue = if (isPlaying) 22.dp else (playButtonSize / 2),
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -383,59 +261,71 @@ fun DhunPlaybackButtonsRow(
         label = "play_button_corner_morph"
     )
 
+    val isSmartShuffle = uiState.shuffleMode == ShuffleMode.SMART
+    val isShuffleActive = isSmartShuffle || uiState.shuffleMode == ShuffleMode.STANDARD
+    val isRepeatActive = repeatMode != "OFF"
+
+    val shuffleBg by animateColorAsState(
+        targetValue = if (isShuffleActive) safeAccent.copy(alpha = 0.22f) else Color.Transparent,
+        animationSpec = tween(180),
+        label = "shuffle_bg"
+    )
+    val repeatBg by animateColorAsState(
+        targetValue = if (isRepeatActive) safeAccent.copy(alpha = 0.22f) else Color.Transparent,
+        animationSpec = tween(180),
+        label = "repeat_bg"
+    )
+
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = arrangement,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(
-            onClick = { viewModel.toggleShuffle() },
+        // Shuffle — 38.dp borderless tonal circle inside 48.dp touch target (zero dot below)
+        Box(
             modifier = Modifier
                 .size(48.dp)
-                .testTag("now_playing_shuffle_btn")
+                .clip(CircleShape)
+                .clickable { viewModel.toggleShuffle() }
+                .testTag("now_playing_shuffle_btn"),
+            contentAlignment = Alignment.Center
         ) {
-            val isSmart = uiState.shuffleMode == ShuffleMode.SMART
-            val isStandard = uiState.shuffleMode == ShuffleMode.STANDARD
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(shuffleBg),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
-                    imageVector = if (isSmart) Icons.Rounded.AutoAwesome else Icons.Rounded.Shuffle,
+                    imageVector = if (isSmartShuffle) Icons.Rounded.AutoAwesome else Icons.Rounded.Shuffle,
                     contentDescription = "Shuffle",
-                    tint = if (isSmart || isStandard) activeAccent
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier.size(if (isCompactHeight) 22.dp else 25.dp)
+                    tint = if (isShuffleActive) safeAccent else Color.White.copy(alpha = 0.62f),
+                    modifier = Modifier.size(20.dp)
                 )
-                if (isSmart || isStandard) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .offset(y = 14.dp)
-                            .size(4.dp)
-                            .clip(CircleShape)
-                            .background(activeAccent)
-                    )
-                }
             }
         }
 
+        // Previous — 48.dp touch target, crisp pure Color.White 30.dp icon
         IconButton(
             onClick = { viewModel.playPrevious() },
             modifier = Modifier
-                .size(maxOf(skipButtonSize, 48.dp))
+                .size(48.dp)
                 .testTag("now_playing_prev_btn")
         ) {
             Icon(
                 imageVector = Icons.Rounded.SkipPrevious,
                 contentDescription = "Previous",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(if (isCompactHeight) 30.dp else 34.dp)
+                tint = Color.White,
+                modifier = Modifier.size(30.dp)
             )
         }
 
-        // Tactile Morphing Play/Pause Button (Circle when paused <-> 22dp Squircle when playing)
+        // Tactile Morphing Play/Pause Button (Circle <-> 22.dp Squircle, guaranteed high contrast)
         Surface(
             onClick = { viewModel.togglePlayPause() },
             shape = RoundedCornerShape(playCornerRadius),
-            color = if (isKariModeEnabled) animatedDominant else MaterialTheme.colorScheme.primary,
+            color = safeAccent,
             shadowElevation = 10.dp,
             modifier = Modifier
                 .size(playButtonSize)
@@ -453,67 +343,65 @@ fun DhunPlaybackButtonsRow(
                     Icon(
                         imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (playing) "Pause" else "Play",
-                        tint = if (isKariModeEnabled) Color.White else MaterialTheme.colorScheme.onPrimary,
+                        tint = NowPlayingPlayIconDark,
                         modifier = Modifier.size(playIconSize)
                     )
                 }
             }
         }
 
+        // Next — 48.dp touch target, crisp pure Color.White 30.dp icon
         IconButton(
             onClick = { viewModel.playNext() },
             modifier = Modifier
-                .size(maxOf(skipButtonSize, 48.dp))
+                .size(48.dp)
                 .testTag("now_playing_next_btn")
         ) {
             Icon(
                 imageVector = Icons.Rounded.SkipNext,
                 contentDescription = "Next",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(if (isCompactHeight) 30.dp else 34.dp)
+                tint = Color.White,
+                modifier = Modifier.size(30.dp)
             )
         }
 
-        IconButton(
-            onClick = { viewModel.toggleRepeatMode() },
+        // Repeat — 38.dp borderless tonal circle inside 48.dp touch target (zero dot below)
+        Box(
             modifier = Modifier
                 .size(48.dp)
-                .testTag("now_playing_repeat_btn")
+                .clip(CircleShape)
+                .clickable { viewModel.toggleRepeatMode() }
+                .testTag("now_playing_repeat_btn"),
+            contentAlignment = Alignment.Center
         ) {
-            val isRepeatActive = repeatMode != "OFF"
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(repeatBg),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
-                    imageVector = when (repeatMode) {
-                        "ONE" -> Icons.Rounded.RepeatOne
-                        else -> Icons.Rounded.Repeat
-                    },
+                    imageVector = if (repeatMode == "ONE") Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = "Repeat",
-                    tint = if (isRepeatActive) activeAccent
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier.size(if (isCompactHeight) 22.dp else 25.dp)
+                    tint = if (isRepeatActive) safeAccent else Color.White.copy(alpha = 0.62f),
+                    modifier = Modifier.size(20.dp)
                 )
-                if (isRepeatActive) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .offset(y = 14.dp)
-                            .size(4.dp)
-                            .clip(CircleShape)
-                            .background(activeAccent)
-                    )
-                }
             }
         }
     }
 }
 
 /**
- * Minimal, borderless edge-to-edge bottom utility bar anchored above the system navigation bar:
+ * Compact Borderless Bottom Action Dock:
  * Lyrics | Audio FX | Sleep | Drive | Share
+ * Active tools highlight with a compact CircleShape tonal pill (safeAccent @ 0.18f)
+ * behind the icon and safeAccent icon + label — zero floating dots or underlines.
  */
 @Composable
 fun DhunBottomUtilityBar(
     uiState: MusicUiState,
+    safeAccent: Color,
     isInlineLyricsVisible: Boolean,
     onToggleLyrics: () -> Unit,
     onOpenAudioFx: () -> Unit,
@@ -536,10 +424,7 @@ fun DhunBottomUtilityBar(
     }
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -547,6 +432,7 @@ fun DhunBottomUtilityBar(
             icon = Icons.Rounded.Lyrics,
             label = "Lyrics",
             isActive = isInlineLyricsVisible,
+            safeAccent = safeAccent,
             onClick = onToggleLyrics,
             modifier = Modifier
                 .weight(1f)
@@ -556,6 +442,7 @@ fun DhunBottomUtilityBar(
             icon = Icons.Rounded.Equalizer,
             label = "Audio FX",
             isActive = isFxActive,
+            safeAccent = safeAccent,
             onClick = onOpenAudioFx,
             modifier = Modifier
                 .weight(1f)
@@ -565,6 +452,7 @@ fun DhunBottomUtilityBar(
             icon = Icons.Rounded.Bedtime,
             label = sleepLabel,
             isActive = isSleepActive,
+            safeAccent = safeAccent,
             onClick = onOpenSleepTimer,
             modifier = Modifier
                 .weight(1f)
@@ -574,6 +462,7 @@ fun DhunBottomUtilityBar(
             icon = Icons.Rounded.DirectionsCar,
             label = "Drive",
             isActive = false,
+            safeAccent = safeAccent,
             onClick = onOpenDriveMode,
             modifier = Modifier
                 .weight(1f)
@@ -583,6 +472,7 @@ fun DhunBottomUtilityBar(
             icon = Icons.Rounded.Share,
             label = "Share",
             isActive = false,
+            safeAccent = safeAccent,
             onClick = onShare,
             modifier = Modifier
                 .weight(1f)
@@ -596,28 +486,41 @@ private fun BottomUtilityItem(
     icon: ImageVector,
     label: String,
     isActive: Boolean,
+    safeAccent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeColor = MaterialTheme.colorScheme.primary
-    val tint = if (isActive) activeColor else Color.White.copy(alpha = 0.72f)
+    val pillBg by animateColorAsState(
+        targetValue = if (isActive) safeAccent.copy(alpha = 0.18f) else Color.Transparent,
+        animationSpec = tween(180),
+        label = "utility_pill_bg"
+    )
+    val tint = if (isActive) safeAccent else Color.White.copy(alpha = 0.72f)
 
     Column(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 5.dp, horizontal = 4.dp),
+            .padding(vertical = 4.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(19.dp)
-        )
-        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .size(width = 40.dp, height = 28.dp)
+                .clip(CircleShape)
+                .background(pillBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
@@ -626,33 +529,33 @@ private fun BottomUtilityItem(
             ),
             color = tint,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Box(
-            modifier = Modifier
-                .width(16.dp)
-                .height(2.5.dp)
-                .clip(CircleShape)
-                .background(if (isActive) activeColor else Color.Transparent)
         )
     }
 }
 
 /**
- * Landscape 5-icon shortcut row (Queue, Sleep Timer, Audio FX, Speed, Driving Mode).
+ * Landscape 5-icon shortcut row using borderless tonal active pills (zero floating dots).
  */
 @Composable
 fun DhunLandscapeBottomShortcuts(
     uiState: MusicUiState,
     viewModel: MusicViewModel,
-    animatedVibrant: Color,
+    safeAccent: Color,
     sheetDragModifier: Modifier,
     onOpenQueue: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenAudioFx: () -> Unit,
     onOpenSpeedDialog: () -> Unit
 ) {
+    val isSleepActive = uiState.sleepTimerOption != SleepTimerOption.OFF
+    val isFxActive = uiState.isEqEnabled || uiState.isBassBoostEnabled ||
+        uiState.isVirtualizerEnabled || uiState.is8dAudioEnabled ||
+        uiState.isDolbyEnabled || uiState.isReverbEnabled ||
+        (uiState.isVolumeBoostEnabled && uiState.volumeBoostLevel > 100)
+    val isSpeedActive = uiState.playbackSpeed != 1.0f || uiState.playbackPitch != 1.0f
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -660,105 +563,71 @@ fun DhunLandscapeBottomShortcuts(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(
-            onClick = onOpenQueue,
-            modifier = Modifier.size(44.dp)
+        LandscapeUtilityCircleButton(
+            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+            contentDescription = "Queue",
+            isActive = false,
+            safeAccent = safeAccent,
+            onClick = onOpenQueue
+        )
+        LandscapeUtilityCircleButton(
+            icon = Icons.Rounded.Bedtime,
+            contentDescription = "Sleep Timer",
+            isActive = isSleepActive,
+            safeAccent = safeAccent,
+            onClick = onOpenSleepTimer
+        )
+        LandscapeUtilityCircleButton(
+            icon = Icons.Rounded.Equalizer,
+            contentDescription = "Audio FX & Equalizer",
+            isActive = isFxActive,
+            safeAccent = safeAccent,
+            onClick = onOpenAudioFx
+        )
+        LandscapeUtilityCircleButton(
+            icon = Icons.Rounded.Speed,
+            contentDescription = "Playback Speed",
+            isActive = isSpeedActive,
+            safeAccent = safeAccent,
+            onClick = onOpenSpeedDialog
+        )
+        LandscapeUtilityCircleButton(
+            icon = Icons.Rounded.DirectionsCar,
+            contentDescription = "Driving Mode",
+            isActive = false,
+            safeAccent = safeAccent,
+            onClick = { viewModel.selectTab(NavigationTab.DRIVE_MODE) }
+        )
+    }
+}
+
+@Composable
+private fun LandscapeUtilityCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    isActive: Boolean,
+    safeAccent: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(if (isActive) safeAccent.copy(alpha = 0.18f) else Color.Transparent),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                contentDescription = "Queue",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-
-        val isMiddleSleepActive = uiState.sleepTimerOption != SleepTimerOption.OFF
-        IconButton(
-            onClick = onOpenSleepTimer,
-            modifier = Modifier.size(44.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Bedtime,
-                    contentDescription = "Sleep Timer",
-                    tint = if (isMiddleSleepActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                if (isMiddleSleepActive) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 2.dp, y = (-2).dp)
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
-            }
-        }
-
-        val isMiddleFxActive = uiState.isEqEnabled || uiState.isBassBoostEnabled ||
-            uiState.isVirtualizerEnabled || uiState.is8dAudioEnabled ||
-            uiState.isDolbyEnabled || uiState.isReverbEnabled ||
-            (uiState.isVolumeBoostEnabled && uiState.volumeBoostLevel > 100)
-        IconButton(
-            onClick = onOpenAudioFx,
-            modifier = Modifier.size(44.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Equalizer,
-                    contentDescription = "Audio FX & Equalizer",
-                    tint = if (isMiddleFxActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                if (isMiddleFxActive) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 2.dp, y = (-2).dp)
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
-            }
-        }
-
-        val isMiddleSpeedActive = uiState.playbackSpeed != 1.0f || uiState.playbackPitch != 1.0f
-        IconButton(
-            onClick = onOpenSpeedDialog,
-            modifier = Modifier.size(44.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Speed,
-                    contentDescription = "Playback Speed",
-                    tint = if (isMiddleSpeedActive) animatedVibrant else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
-                )
-                if (isMiddleSpeedActive) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 2.dp, y = (-2).dp)
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(animatedVibrant)
-                    )
-                }
-            }
-        }
-
-        IconButton(
-            onClick = { viewModel.selectTab(NavigationTab.DRIVE_MODE) },
-            modifier = Modifier.size(44.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.DirectionsCar,
-                contentDescription = "Driving Mode",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (isActive) safeAccent else Color.White.copy(alpha = 0.72f),
+                modifier = Modifier.size(20.dp)
             )
         }
     }

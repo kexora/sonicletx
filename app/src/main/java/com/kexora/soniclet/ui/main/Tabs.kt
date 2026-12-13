@@ -100,6 +100,9 @@ import com.kexora.soniclet.player.MusicViewModel
 import com.kexora.soniclet.player.NavigationTab
 import com.kexora.soniclet.player.PlayQueue
 import com.kexora.soniclet.player.SongDetailsScreen
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kexora.soniclet.radio.RadioBackgroundHost
 import com.kexora.soniclet.radio.RadioStreamScreen
 import com.kexora.soniclet.settings.AppSettings
 import com.kexora.soniclet.settings.SettingsSubPage
@@ -707,6 +710,10 @@ fun ColumnScope.MainTabRouterSection(
         exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
     ) {
         Column {
+            val headerContext = LocalContext.current
+            val radioHost = remember(headerContext) { RadioBackgroundHost.getInstance(headerContext) }
+            val radioHostState by radioHost.state.collectAsStateWithLifecycle()
+
             Kapar(
                 currentTab = displayTab,
                 trackCount = uiState.filteredSongList.size,
@@ -743,7 +750,10 @@ fun ColumnScope.MainTabRouterSection(
                         uiState.playlists,
                         uiState.discoveredFolders
                     )
-                }
+                },
+                isRadioConnected = radioHostState.isRadioConnected,
+                onToggleRadioConnected = { connected -> radioHost.setRadioConnected(connected) },
+                onReloadRadio = { radioHost.reload(forceOnline = true) }
             )
 
             AnimatedVisibility(

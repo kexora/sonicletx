@@ -95,8 +95,6 @@ private const val SONICLET_INSTAGRAM_URL = "https://www.instagram.com/sonicletx"
 private const val SONICLET_PRIMARY_EMAIL = "soniclet@kexora.in"
 private const val SONICLET_FALLBACK_EMAIL = "support@kexora.in"
 
-private val EmeraldBadgeColor = Color(0xFF10B981)
-
 private fun isDeviceOnline(context: Context): Boolean {
     return try {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -236,7 +234,7 @@ fun AboutSettingsSubPage(
                 Icon(
                     imageVector = Icons.Rounded.PrivacyTip,
                     contentDescription = null,
-                    tint = EmeraldBadgeColor
+                    tint = MaterialTheme.colorScheme.primary
                 )
             },
             title = {

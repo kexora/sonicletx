@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Soniclet.Starting" parent="Theme.Soniclet">
+    <style name="Theme.Soniclet.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#060807</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_empty</item>
+        <item name="windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+        <item name="postSplashScreenTheme">@style/Theme.Soniclet</item>
         <item name="android:windowSplashScreenBackground">#060807</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
-        <item name="android:windowSplashScreenAnimationDuration">120</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_empty</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
         <item name="android:windowBackground">#060807</item>
         <item name="android:forceDarkAllowed">false</item>
     </style>

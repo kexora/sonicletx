@@ -64,6 +64,7 @@ fun BoxScope.AppOverlays(
     maxContentWidth: Dp,
     showMiniPlayer: Boolean = uiState.currentSong != null,
     showSplash: Boolean,
+    initialSplashSnapshot: com.kexora.soniclet.ui.components.splash.SplashFastSnapshot? = null,
     onSplashFinished: () -> Unit,
     showMiniPlayerAudioFxSheet: Boolean,
     onDismissMiniPlayerAudioFxSheet: () -> Unit,
@@ -387,7 +388,7 @@ fun BoxScope.AppOverlays(
         enter = if (isPreviewActive) fadeIn(animationSpec = tween(220)) else EnterTransition.None,
         exit = fadeOut(
             animationSpec = tween(
-                durationMillis = 320,
+                durationMillis = 280,
                 easing = FastOutSlowInEasing
             )
         ),
@@ -397,6 +398,7 @@ fun BoxScope.AppOverlays(
             appTheme = uiState.appTheme,
             isSpecialModeEnabled = uiState.isSpecialModeEnabled,
             specialDates = uiState.specialDates,
+            initialSnapshot = if (isPreviewActive) null else initialSplashSnapshot,
             forcedTier = uiState.previewSplashTier,
             forcedSpecialDate = uiState.previewSpecialDate,
             onSplashFinished = {

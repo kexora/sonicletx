@@ -36,13 +36,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +48,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kexora.soniclet.player.SleepTimerOption
+import com.kexora.soniclet.ui.components.common.SonicletSlimSlider
+import com.kexora.soniclet.ui.components.common.SonicletSlimSwitch
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -119,13 +116,15 @@ fun SleepTimerDialog(
     val surfaceContainerHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
 
+    val isDarkSheet = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = surfaceColor,
         contentColor = onSurface,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        scrimColor = Color.Black.copy(alpha = if (isDarkSheet) 0.70f else 0.55f),
         tonalElevation = 0.dp,
         dragHandle = null
     ) {
@@ -401,22 +400,20 @@ fun SleepTimerDialog(
                 }
             }
 
-            // Custom Continuous Pill Slider (ZERO tick dots, 5m..180m with 5m haptic ticks)
+            // Razor-slim continuous pill slider (5m..180m with 5m haptic ticks)
             Column(modifier = Modifier.fillMaxWidth()) {
-                ContinuousPillDurationSlider(
-                    minutes = selectedMinutes,
-                    minMinutes = 5,
-                    maxMinutes = 180,
-                    stepMinutes = 5,
-                    activeColor = primary,
-                    inactiveTrackColor = surfaceContainerHigh,
-                    onMinutesChange = { newMins ->
+                SonicletSlimSlider(
+                    value = selectedMinutes.toFloat(),
+                    onValueChange = { raw ->
+                        val newMins = (raw / 5f).roundToInt().coerceIn(1, 36) * 5
                         if (newMins != selectedMinutes || isEndOfTrackSelected) {
                             isEndOfTrackSelected = false
                             selectedMinutes = newMins
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         }
-                    }
+                    },
+                    valueRange = 5f..180f,
+                    snapStep = 5f,
+                    modifier = Modifier.testTag("sleep_timer_custom_slider")
                 )
 
                 Row(
@@ -464,19 +461,12 @@ fun SleepTimerDialog(
                     )
                 }
 
-                Switch(
+                SonicletSlimSwitch(
                     checked = finishTrackBeforeSleep,
                     onCheckedChange = {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         onToggleFinishTrackBeforeSleep(it)
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = onPrimary,
-                        checkedTrackColor = primary,
-                        uncheckedThumbColor = onSurfaceVariant,
-                        uncheckedTrackColor = surfaceContainerHigh,
-                        uncheckedBorderColor = outlineVariant
-                    )
+                    }
                 )
             }
 
@@ -527,134 +517,6 @@ fun SleepTimerDialog(
                     )
                 )
             }
-        }
-    }
-}
-
-/**
- * Custom Continuous Pill Slider with ZERO discrete tick dots.
- * - 6.dp pill track (`surfaceContainerHigh` inactive, `primary` active fill + soft glow).
- * - 18.dp glowing `primary` circular thumb that smoothly scales to 22.dp while dragging.
- * - Snaps cleanly to 5-minute increments (`minMinutes`..`maxMinutes`).
- */
-@Composable
-private fun ContinuousPillDurationSlider(
-    minutes: Int,
-    minMinutes: Int,
-    maxMinutes: Int,
-    stepMinutes: Int,
-    activeColor: Color,
-    inactiveTrackColor: Color,
-    onMinutesChange: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isDragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(((minutes - minMinutes).toFloat() / (maxMinutes - minMinutes).toFloat()).coerceIn(0f, 1f)) }
-
-    val displayedFraction = if (isDragging) {
-        dragFraction
-    } else {
-        ((minutes - minMinutes).toFloat() / (maxMinutes - minMinutes).toFloat()).coerceIn(0f, 1f)
-    }
-
-    val thumbDiameter by animateDpAsState(
-        targetValue = if (isDragging) 22.dp else 18.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "sleep_slider_thumb_size"
-    )
-
-    fun fractionToSteppedMinutes(fraction: Float): Int {
-        val clamped = fraction.coerceIn(0f, 1f)
-        val raw = minMinutes + clamped * (maxMinutes - minMinutes)
-        val snapped = ((raw / stepMinutes).roundToInt() * stepMinutes).coerceIn(minMinutes, maxMinutes)
-        return snapped
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .pointerInput(minMinutes, maxMinutes, stepMinutes) {
-                detectTapGestures { offset ->
-                    val usableWidth = (size.width - 24.dp.toPx()).coerceAtLeast(1f)
-                    val fraction = ((offset.x - 12.dp.toPx()) / usableWidth).coerceIn(0f, 1f)
-                    dragFraction = fraction
-                    onMinutesChange(fractionToSteppedMinutes(fraction))
-                }
-            }
-            .pointerInput(minMinutes, maxMinutes, stepMinutes) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        isDragging = true
-                        val usableWidth = (size.width - 24.dp.toPx()).coerceAtLeast(1f)
-                        val fraction = ((offset.x - 12.dp.toPx()) / usableWidth).coerceIn(0f, 1f)
-                        dragFraction = fraction
-                        onMinutesChange(fractionToSteppedMinutes(fraction))
-                    },
-                    onDragEnd = { isDragging = false },
-                    onDragCancel = { isDragging = false },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        val usableWidth = (size.width - 24.dp.toPx()).coerceAtLeast(1f)
-                        val fraction = ((change.position.x - 12.dp.toPx()) / usableWidth).coerceIn(0f, 1f)
-                        dragFraction = fraction
-                        onMinutesChange(fractionToSteppedMinutes(fraction))
-                    }
-                )
-            }
-            .testTag("sleep_timer_custom_slider"),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(36.dp)) {
-            val horizontalPad = 12.dp.toPx()
-            val trackHeight = 6.dp.toPx()
-            val trackRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-            val trackWidth = (size.width - horizontalPad * 2f).coerceAtLeast(1f)
-            val centerY = size.height / 2f
-            val trackTop = centerY - trackHeight / 2f
-
-            // Inactive Pill Track
-            drawRoundRect(
-                color = inactiveTrackColor,
-                topLeft = Offset(horizontalPad, trackTop),
-                size = Size(trackWidth, trackHeight),
-                cornerRadius = trackRadius
-            )
-
-            val thumbCenterX = horizontalPad + trackWidth * displayedFraction
-            val activeWidth = (thumbCenterX - horizontalPad).coerceAtLeast(trackHeight)
-
-            // Subtle ambient glow under active track
-            drawRoundRect(
-                color = activeColor.copy(alpha = 0.22f),
-                topLeft = Offset(horizontalPad, trackTop - 2.dp.toPx()),
-                size = Size(activeWidth, trackHeight + 4.dp.toPx()),
-                cornerRadius = CornerRadius((trackHeight + 4.dp.toPx()) / 2f, (trackHeight + 4.dp.toPx()) / 2f)
-            )
-
-            // Crisp Active Pill Track (ZERO tick dots)
-            drawRoundRect(
-                color = activeColor,
-                topLeft = Offset(horizontalPad, trackTop),
-                size = Size(activeWidth, trackHeight),
-                cornerRadius = trackRadius
-            )
-
-            // Soft Halo + Circular Glowing Thumb
-            val thumbRadius = thumbDiameter.toPx() / 2f
-            drawCircle(
-                color = activeColor.copy(alpha = if (isDragging) 0.30f else 0.18f),
-                radius = thumbRadius + 5.dp.toPx(),
-                center = Offset(thumbCenterX, centerY)
-            )
-            drawCircle(
-                color = activeColor,
-                radius = thumbRadius,
-                center = Offset(thumbCenterX, centerY)
-            )
         }
     }
 }

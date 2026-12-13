@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kexora.soniclet.settings.*
 import com.kexora.soniclet.ui.components.common.MadeInIndiaFooter
+import com.kexora.soniclet.ui.components.common.SonicletSlimSwitch
 
 /**
  * Box-free, edge-to-edge Hardware Motion & Sensors Settings Screen.
@@ -67,7 +68,6 @@ fun MotionSettingsSubPage(
 
         FluidMotionToggleRow(
             icon = Icons.Rounded.ScreenRotation,
-            iconTint = Color(0xFFF97316),
             title = "Flip Face-Down",
             subtitle = "Place phone screen down to $flipToPauseAction",
             isChecked = isFlipToPauseEnabled,
@@ -78,7 +78,6 @@ fun MotionSettingsSubPage(
 
         FluidMotionToggleRow(
             icon = Icons.Rounded.Watch,
-            iconTint = Color(0xFF3B82F6),
             title = "Wrist Twist",
             subtitle = "Twist wrist back and forth to $wristTwistAction",
             isChecked = isWristTwistEnabled,
@@ -89,7 +88,6 @@ fun MotionSettingsSubPage(
 
         FluidMotionToggleRow(
             icon = Icons.Rounded.Security,
-            iconTint = Color(0xFF10B981),
             title = "Smart Pocket Mode",
             subtitle = "Auto-pause & lock controls when phone is in pocket",
             isChecked = isPocketModeEnabled,
@@ -100,7 +98,6 @@ fun MotionSettingsSubPage(
 
         FluidMotionToggleRow(
             icon = Icons.Rounded.Vibration,
-            iconTint = Color(0xFFEC4899),
             title = "Hard Shake",
             subtitle = "Firm shake to $shakeAction",
             isChecked = isShakeEnabled,
@@ -111,7 +108,6 @@ fun MotionSettingsSubPage(
 
         FluidMotionToggleRow(
             icon = Icons.Rounded.CompareArrows,
-            iconTint = Color(0xFF06B6D4),
             title = "Tilt to Fast-Forward",
             subtitle = "Tilt phone left/right in player to scrub track",
             isChecked = isTiltToFastForwardEnabled,
@@ -122,7 +118,6 @@ fun MotionSettingsSubPage(
 
         FluidMotionToggleRow(
             icon = Icons.Rounded.WavingHand,
-            iconTint = Color(0xFF8B5CF6),
             title = "Air Wave (Jedi Swipe)",
             subtitle = "Wave hand over top proximity sensor to $airWaveAction",
             isChecked = isAirWaveEnabled,
@@ -133,7 +128,6 @@ fun MotionSettingsSubPage(
 
         FluidMotionToggleRow(
             icon = Icons.Rounded.PhoneAndroid,
-            iconTint = Color(0xFFEAB308),
             title = "Pick Up to Play",
             subtitle = "Auto-resume music when lifting phone from table",
             isChecked = isPickUpToPlayEnabled,
@@ -155,7 +149,6 @@ fun MotionSettingsSubPage(
 @Composable
 private fun FluidMotionToggleRow(
     icon: ImageVector,
-    iconTint: Color,
     title: String,
     subtitle: String,
     isChecked: Boolean,
@@ -171,7 +164,7 @@ private fun FluidMotionToggleRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = iconTint,
+            tint = if (isChecked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp)
         )
 
@@ -201,10 +194,9 @@ private fun FluidMotionToggleRow(
             )
         }
 
-        Switch(
+        SonicletSlimSwitch(
             checked = isChecked,
-            onCheckedChange = onToggle,
-            colors = sonicletSwitchColors()
+            onCheckedChange = onToggle
         )
     }
 }

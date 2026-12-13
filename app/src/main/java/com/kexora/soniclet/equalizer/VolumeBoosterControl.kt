@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.kexora.soniclet.ui.components.common.SonicletSlimSlider
+import kotlin.math.roundToInt
 
 @Composable
 fun AudioBooster(
@@ -27,7 +27,7 @@ fun AudioBooster(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 8.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
             .padding(16.dp)
     ) {
         Text(
@@ -35,17 +35,12 @@ fun AudioBooster(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        Slider(
+        Spacer(modifier = Modifier.height(6.dp))
+        SonicletSlimSlider(
             value = volumeBoostLevel.toFloat(),
-            onValueChange = { onSetVolumeBoost(it.toInt()) },
+            onValueChange = { onSetVolumeBoost(((it / 10f).roundToInt() * 10).coerceIn(100, 300)) },
             valueRange = 100f..300f,
-            steps = 19, // 10% steps
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
-            )
+            snapStep = 10f
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("100%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

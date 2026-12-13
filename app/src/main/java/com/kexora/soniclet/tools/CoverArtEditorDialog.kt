@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kexora.soniclet.ui.components.common.SonicletSlimSlider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -594,10 +595,11 @@ fun CoverArtEditorDialog(
                                                     color = Color.LightGray,
                                                     modifier = Modifier.width(62.dp)
                                                 )
-                                                Slider(
+                                                SonicletSlimSlider(
                                                     value = fineRotation,
                                                     onValueChange = { fineRotation = it },
                                                     valueRange = -45f..45f,
+                                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 if (fineRotation != 0f) {
@@ -621,10 +623,11 @@ fun CoverArtEditorDialog(
                                                     color = Color.LightGray,
                                                     modifier = Modifier.width(62.dp)
                                                 )
-                                                Slider(
+                                                SonicletSlimSlider(
                                                     value = scale,
                                                     onValueChange = { scale = it },
                                                     valueRange = 0.8f..3.0f,
+                                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 if (scale != 1.0f) {
@@ -653,10 +656,11 @@ fun CoverArtEditorDialog(
                                                 Icon(Icons.Default.Brightness6, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                                                 Spacer(Modifier.width(6.dp))
                                                 Text("Brightness", style = MaterialTheme.typography.labelSmall, color = Color.LightGray, modifier = Modifier.width(66.dp))
-                                                Slider(
+                                                SonicletSlimSlider(
                                                     value = brightness,
                                                     onValueChange = { brightness = it },
                                                     valueRange = -40f..40f,
+                                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 Text(
@@ -676,10 +680,11 @@ fun CoverArtEditorDialog(
                                                 Icon(Icons.Default.Contrast, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                                                 Spacer(Modifier.width(6.dp))
                                                 Text("Contrast", style = MaterialTheme.typography.labelSmall, color = Color.LightGray, modifier = Modifier.width(66.dp))
-                                                Slider(
+                                                SonicletSlimSlider(
                                                     value = contrast,
                                                     onValueChange = { contrast = it },
                                                     valueRange = 0.5f..1.8f,
+                                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 Text(
@@ -699,10 +704,11 @@ fun CoverArtEditorDialog(
                                                 Icon(Icons.Default.ColorLens, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                                                 Spacer(Modifier.width(6.dp))
                                                 Text("Saturation", style = MaterialTheme.typography.labelSmall, color = Color.LightGray, modifier = Modifier.width(66.dp))
-                                                Slider(
+                                                SonicletSlimSlider(
                                                     value = saturation,
                                                     onValueChange = { saturation = it },
                                                     valueRange = 0.0f..2.0f,
+                                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f),
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 Text(

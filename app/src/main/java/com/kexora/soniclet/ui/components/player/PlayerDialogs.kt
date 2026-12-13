@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -33,6 +34,7 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.kexora.soniclet.database.Song
 import com.kexora.soniclet.player.formatDuration
+import com.kexora.soniclet.ui.components.common.SonicletSlimSlider
 import com.kexora.soniclet.utils.AudioSpecs
 
 @Composable
@@ -467,11 +469,13 @@ fun SpeedPitchDialog(
 
     val isModified = kotlin.math.abs(currentSpeed - 1.0f) > 0.02f || kotlin.math.abs(currentPitch - 1.0f) > 0.02f
 
+    val isDarkSheet = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        scrimColor = Color.Black.copy(alpha = if (isDarkSheet) 0.70f else 0.55f),
         dragHandle = null
     ) {
         Column(
@@ -527,7 +531,7 @@ fun SpeedPitchDialog(
                                     .size(8.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (isModified) Color(0xFF00E676)
+                                        if (isModified) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                     )
                             )
@@ -669,20 +673,11 @@ fun SpeedPitchDialog(
                         Icon(Icons.Rounded.Remove, contentDescription = "Decrease Speed", modifier = Modifier.size(18.dp))
                     }
 
-                    Slider(
+                    SonicletSlimSlider(
                         value = currentSpeed.coerceIn(0.25f, 3.0f),
-                        onValueChange = {
-                            onSetSpeed(it)
-                        },
+                        onValueChange = { onSetSpeed(it) },
                         valueRange = 0.25f..3.0f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
-                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(28.dp)
+                        modifier = Modifier.weight(1f)
                     )
 
                     FilledTonalIconButton(
@@ -804,20 +799,12 @@ fun SpeedPitchDialog(
                         Icon(Icons.Rounded.Remove, contentDescription = "Decrease Pitch", modifier = Modifier.size(18.dp))
                     }
 
-                    Slider(
+                    SonicletSlimSlider(
                         value = currentPitch.coerceIn(0.5f, 2.0f),
-                        onValueChange = {
-                            onSetPitch(it)
-                        },
+                        onValueChange = { onSetPitch(it) },
                         valueRange = 0.5f..2.0f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.secondary,
-                            activeTrackColor = MaterialTheme.colorScheme.secondary,
-                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(28.dp)
+                        activeTrackColor = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.weight(1f)
                     )
 
                     FilledTonalIconButton(

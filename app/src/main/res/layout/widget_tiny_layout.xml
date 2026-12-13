@@ -9,7 +9,7 @@
         android:id="@+id/widget_inner"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_widget_amoled_rounded">
+        android:background="@android:color/transparent">
 
         <!-- Dynamic Rounded Background / Blurred Cover Art -->
         <ImageView
@@ -28,7 +28,7 @@
             android:contentDescription="Album artwork" />
 
         <!-- Soft 35% dark scrim for crisp Play/Pause contrast -->
-        <View
+        <FrameLayout
             android:id="@+id/widget_scrim"
             android:layout_width="match_parent"
             android:layout_height="match_parent"

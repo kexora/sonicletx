@@ -12,6 +12,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -23,6 +24,7 @@ import com.kexora.soniclet.R
 class MusicPlaybackService : Service() {
     private var smartMotionManager: SmartMotionManager? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     var isForegroundServiceRunning: Boolean = false
         private set
     @Volatile
@@ -46,6 +48,19 @@ class MusicPlaybackService : Service() {
         } catch (e: Exception) {
             e.printStackTrace()
         }
+
+        runCatching {
+            val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wifiManager?.createWifiLock(lockMode, "Soniclet:RadioWifiLock")?.apply {
+                setReferenceCounted(false)
+            }
+        }
     }
 
     private fun acquireWakeLock() {
@@ -66,6 +81,22 @@ class MusicPlaybackService : Service() {
             }
         } catch (e: Exception) {
             e.printStackTrace()
+        }
+    }
+
+    private fun acquireWifiLock() {
+        runCatching {
+            if (wifiLock?.isHeld == false) {
+                wifiLock?.acquire()
+            }
+        }
+    }
+
+    private fun releaseWifiLock() {
+        runCatching {
+            if (wifiLock?.isHeld == true) {
+                wifiLock?.release()
+            }
         }
     }
 
@@ -122,6 +153,9 @@ class MusicPlaybackService : Service() {
                         ?.musicViewModel?.uiState?.value?.isPlaying == true
                     if (localPlaying && service.isRadioForegroundActive) {
                         RadioBackgroundHost.stopForLocalPlaybackIfInitialized()
+                    }
+                    if (service.isRadioForegroundActive) {
+                        service.releaseWifiLock()
                     }
                     service.isRadioForegroundActive = false
 
@@ -204,9 +238,11 @@ class MusicPlaybackService : Service() {
                             service.isForegroundServiceRunning = true
                         }
                         service.acquireWakeLock()
+                        service.acquireWifiLock()
                     } else {
                         // Keep paused MediaStyle card visible in Control Center so user can tap Play to resume
                         service.releaseWakeLock()
+                        service.releaseWifiLock()
                         if (service.isForegroundServiceRunning) {
                             service.isForegroundServiceRunning = false
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -278,6 +314,7 @@ class MusicPlaybackService : Service() {
                 isForegroundServiceRunning = true
                 isRadioForegroundActive = true
                 acquireWakeLock()
+                acquireWifiLock()
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -289,6 +326,7 @@ class MusicPlaybackService : Service() {
                 isRadioForegroundActive = false
                 isForegroundServiceRunning = false
                 releaseWakeLock()
+                releaseWifiLock()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                 } else {
@@ -384,6 +422,7 @@ class MusicPlaybackService : Service() {
         } catch (_: Exception) {}
         if (instance == this) instance = null
         releaseWakeLock()
+        releaseWifiLock()
         smartMotionManager?.stop()
         super.onDestroy()
     }

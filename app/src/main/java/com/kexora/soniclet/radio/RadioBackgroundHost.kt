@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -202,17 +200,15 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
     val state: StateFlow<RadioHostState> = _state.asStateFlow()
 
     private var webView: FixedViewportWebView? = null
+    private var persistentParkingContainer: ViewGroup? = null
     private var slowTimerJob: Job? = null
     private var audioMonitorJob: Job? = null
     private var artworkFetchJob: Job? = null
     private var networkCallbackRegistered = false
     @Volatile
     private var userExplicitlyStartedRadio = false
-    private var pausedByTransientFocusLoss = false
     private var isBackgroundServiceHeldByRadio = false
     private var hasRadioNotificationBeenShown = false
-    private var hasRadioAudioFocus = false
-    private var radioAudioFocusRequest: AudioFocusRequest? = null
     private var renderCrashCount = 0
     private var lastBgArgb: Int = android.graphics.Color.BLACK
 
@@ -226,47 +222,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
     private var lastNotifiedPosMs: Long = 0L
     private var lastNotifiedElapsedRealtime: Long = 0L
 
-    private val radioAudioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        mainHandler.post {
-            when (focusChange) {
-                AudioManager.AUDIOFOCUS_LOSS -> {
-                    hasRadioAudioFocus = false
-                    pausedByTransientFocusLoss = false
-                    if (_state.value.isRadioPlaying) {
-                        onRadioPause()
-                    }
-                }
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                    if (_state.value.isRadioPlaying && userExplicitlyStartedRadio) {
-                        pausedByTransientFocusLoss = true
-                        webView?.evaluateJavascript(PAUSE_ALL_MEDIA_JS, null)
-                        _state.update { it.copy(isRadioPlaying = false) }
-                        if (hasRadioNotificationBeenShown) {
-                            syncRadioToMediaControlCenter(force = true)
-                        }
-                    }
-                }
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                    // Never enter oscillating duck/recover loops or leave Radio volume permanently ducked;
-                    // keep internal stream gain steady at 1.0f (100% of device media volume).
-                    webView?.evaluateJavascript(LOCK_VOLUME_FULL_JS, null)
-                }
-                AudioManager.AUDIOFOCUS_GAIN -> {
-                    hasRadioAudioFocus = true
-                    // Ensure Radio gain stays locked at steady 1.0f after any transient notification
-                    webView?.evaluateJavascript(LOCK_VOLUME_FULL_JS, null)
-                    if (pausedByTransientFocusLoss && userExplicitlyStartedRadio) {
-                        pausedByTransientFocusLoss = false
-                        ensureWebViewActiveForPlayback()
-                        webView?.evaluateJavascript(PLAY_RADIO_JS, null)
-                        _state.update { it.copy(isRadioPlaying = true, isRadioSessionActive = true) }
-                        syncRadioToMediaControlCenter(force = true)
-                    }
-                }
-            }
-        }
-    }
-
     private inner class RadioJsBridge {
         @JavascriptInterface
         fun onUserInitiatedWebPlay() {
@@ -274,11 +229,10 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                 val localWasPlaying = (appContext as? com.kexora.soniclet.SonicletApplication)
                     ?.musicViewModel?.uiState?.value?.isPlaying == true
                 userExplicitlyStartedRadio = true
-                pausedByTransientFocusLoss = false
                 if (localWasPlaying || (appContext as? com.kexora.soniclet.SonicletApplication)?.musicViewModel?.uiState?.value?.currentSong != null) {
                     stopLocalPlaybackAndHideMiniPlayer()
                 }
-                requestRadioAudioFocus()
+                // Let Chromium WebView hold Android AudioFocus natively without competing requests.
                 webView?.let { wv ->
                     wv.settings.mediaPlaybackRequiresUserGesture = false
                     wv.keepAliveInBackground = true
@@ -293,7 +247,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
         @JavascriptInterface
         fun onUserInitiatedWebPause() {
             mainHandler.post {
-                pausedByTransientFocusLoss = false
                 _state.update { it.copy(isRadioPlaying = false) }
                 if (hasRadioNotificationBeenShown) {
                     syncRadioToMediaControlCenter(force = true)
@@ -302,54 +255,42 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
         }
     }
 
-    private fun requestRadioAudioFocus(): Boolean {
-        return try {
-            val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
-            val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setAcceptsDelayedFocusGain(false)
-                    .setWillPauseWhenDucked(false)
-                    .setOnAudioFocusChangeListener(radioAudioFocusListener, mainHandler)
-                    .build()
-                radioAudioFocusRequest = req
-                audioManager.requestAudioFocus(req)
-            } else {
-                @Suppress("DEPRECATION")
-                audioManager.requestAudioFocus(
-                    radioAudioFocusListener,
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN
-                )
-            }
-            hasRadioAudioFocus = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
-            hasRadioAudioFocus
-        } catch (_: Exception) {
-            true
+    /**
+     * Registers a persistent 1dp hidden host container inside MainActivity's root view hierarchy
+     * so an active Radio WebView remains attached (`isAttachedToWindow == true`) across tab switches.
+     */
+    fun registerPersistentParkingContainer(container: ViewGroup) {
+        persistentParkingContainer = container
+        val wv = webView ?: return
+        if (_state.value.isRadioConnected && wv.parent == null) {
+            parkWebViewIfPossible(wv)
         }
     }
 
-    private fun abandonRadioAudioFocus() {
-        try {
-            val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                radioAudioFocusRequest?.let { req ->
-                    audioManager.abandonAudioFocusRequest(req)
-                }
-                radioAudioFocusRequest = null
-            } else {
-                @Suppress("DEPRECATION")
-                audioManager.abandonAudioFocus(radioAudioFocusListener)
+    fun unregisterPersistentParkingContainer(container: ViewGroup) {
+        if (persistentParkingContainer === container) {
+            val wv = webView
+            if (wv != null && wv.parent === container) {
+                container.removeView(wv)
+                webViewContextWrapper.baseContext = appContext
             }
-        } catch (_: Exception) {
-        } finally {
-            hasRadioAudioFocus = false
+            persistentParkingContainer = null
         }
+    }
+
+    private fun parkWebViewIfPossible(wv: FixedViewportWebView) {
+        val parking = persistentParkingContainer ?: return
+        if (!parking.isAttachedToWindow) return
+        if (wv.parent === parking) return
+        (wv.parent as? ViewGroup)?.removeView(wv)
+        parking.removeAllViews()
+        parking.addView(
+            wv,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
     }
 
     init {
@@ -368,7 +309,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
         mainHandler.post {
             if (!connected) {
                 userExplicitlyStartedRadio = false
-                pausedByTransientFocusLoss = false
                 isBackgroundServiceHeldByRadio = false
                 hasRadioNotificationBeenShown = false
                 slowTimerJob?.cancel()
@@ -377,7 +317,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                 audioMonitorJob = null
                 artworkFetchJob?.cancel()
                 artworkFetchJob = null
-                abandonRadioAudioFocus()
 
                 webView?.let { wv ->
                     runCatching {
@@ -416,11 +355,9 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                 if (_state.value.isRadioConnected) return@post
                 val onlineNow = checkNetworkAvailable()
                 val hasSnapshot = cacheManager.hasSavedSnapshot()
-                // Yield local ExoPlayer playback & audio focus cleanly so Chromium WebView can stream uninterrupted
+                // Yield local ExoPlayer playback & audio focus cleanly so Chromium WebView can manage AudioFocus natively
                 stopLocalPlaybackAndHideMiniPlayer()
-                requestRadioAudioFocus()
                 userExplicitlyStartedRadio = true
-                pausedByTransientFocusLoss = false
                 _state.update {
                     it.copy(
                         isRadioConnected = true,
@@ -434,6 +371,9 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                         isRadioSessionActive = true
                     )
                 }
+                // Elevate immediately to a mediaPlayback foreground service + WifiLock so Android never throttles Radio
+                isBackgroundServiceHeldByRadio = true
+                MusicPlaybackService.startRadioForeground(appContext, _state.value.currentTitle)
             }
         }
     }
@@ -484,11 +424,17 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
         if (wv.parent === container) {
             container.removeView(wv)
         }
-        // Release the Activity reference immediately to prevent leaks on Activity destroy
-        webViewContextWrapper.baseContext = appContext
 
-        // Never pause timers or call onPause() while Radio is toggled ON so audio never stalls across tab switches
+        // Never pause timers or leave WebView orphaned while Radio is connected so Android 12–16
+        // does not suspend Chromium's media pipeline across tab switches or screen lock.
         if (_state.value.isRadioConnected) {
+            val parking = persistentParkingContainer
+            if (parking != null && parking.isAttachedToWindow) {
+                webViewContextWrapper.baseContext = parking.context
+                parkWebViewIfPossible(wv)
+            } else {
+                webViewContextWrapper.baseContext = appContext
+            }
             wv.keepAliveInBackground = true
             wv.onResume()
             wv.resumeTimers()
@@ -506,6 +452,7 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                 ensureRadioForegroundAlive(forceNotification = true)
             }
         } else {
+            webViewContextWrapper.baseContext = appContext
             wv.keepAliveInBackground = false
             wv.onPause()
         }
@@ -585,56 +532,27 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
     }
 
     /**
-     * Completely stops Radio playback, locks autoplay, releases AudioFocus,
-     * dismisses the Radio MediaSession notification, and shuts down background service holding.
+     * Completely turns Radio OFF, destroys the hidden WebView, dismisses the Radio notification
+     * and Radio Mini Bar, and releases background service + WakeLock/WifiLock holding.
      */
     fun stopBackgroundPlayback() {
-        mainHandler.post {
-            userExplicitlyStartedRadio = false
-            pausedByTransientFocusLoss = false
-            isBackgroundServiceHeldByRadio = false
-            hasRadioNotificationBeenShown = false
-            audioMonitorJob?.cancel()
-            audioMonitorJob = null
-            abandonRadioAudioFocus()
-            _state.update {
-                it.copy(
-                    isRadioPlaying = false,
-                    isRadioSessionActive = false,
-                    positionMs = 0L
-                )
-            }
-            webView?.let { wv ->
-                wv.evaluateJavascript(STOP_RADIO_AND_LOCK_AUTOPLAY_JS, null)
-                if (!_state.value.isRadioConnected) {
-                    wv.keepAliveInBackground = false
-                    if (wv.parent == null) {
-                        wv.onPause()
-                    }
-                }
-            }
-            MediaNotificationManager.dismissRadioNotification(appContext)
-            MusicPlaybackService.stopRadioForeground(appContext)
-        }
+        setRadioConnected(false)
     }
 
     /**
-     * Completely stops Radio & releases its AudioFocus when the user starts a local song,
+     * Completely stops Radio when the user starts a local song,
      * while preserving local music's own notification and foreground service.
      */
     fun stopForLocalPlayback() {
         mainHandler.post {
             val wasActive = userExplicitlyStartedRadio ||
                 _state.value.isRadioPlaying ||
-                _state.value.isRadioSessionActive ||
-                hasRadioAudioFocus
+                _state.value.isRadioSessionActive
             userExplicitlyStartedRadio = false
-            pausedByTransientFocusLoss = false
             isBackgroundServiceHeldByRadio = false
             hasRadioNotificationBeenShown = false
             audioMonitorJob?.cancel()
             audioMonitorJob = null
-            abandonRadioAudioFocus()
             if (wasActive || _state.value.isRadioPlaying || _state.value.isRadioSessionActive) {
                 _state.update {
                     it.copy(
@@ -667,9 +585,7 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
         mainHandler.post {
             if (!_state.value.isRadioConnected) return@post
             userExplicitlyStartedRadio = true
-            pausedByTransientFocusLoss = false
             stopLocalPlaybackAndHideMiniPlayer()
-            requestRadioAudioFocus()
             ensureWebViewActiveForPlayback()
             webView?.let { wv ->
                 wv.settings.mediaPlaybackRequiresUserGesture = false
@@ -684,7 +600,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
 
     override fun onRadioPause() {
         mainHandler.post {
-            pausedByTransientFocusLoss = false
             webView?.evaluateJavascript(PAUSE_ALL_MEDIA_JS, null)
             _state.update { it.copy(isRadioPlaying = false) }
             if (hasRadioNotificationBeenShown) {
@@ -709,9 +624,7 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
         mainHandler.post {
             if (!_state.value.isRadioConnected) return@post
             userExplicitlyStartedRadio = true
-            pausedByTransientFocusLoss = false
             stopLocalPlaybackAndHideMiniPlayer()
-            requestRadioAudioFocus()
             ensureWebViewActiveForPlayback()
             webView?.let { wv ->
                 wv.settings.mediaPlaybackRequiresUserGesture = false
@@ -728,9 +641,7 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
         mainHandler.post {
             if (!_state.value.isRadioConnected) return@post
             userExplicitlyStartedRadio = true
-            pausedByTransientFocusLoss = false
             stopLocalPlaybackAndHideMiniPlayer()
-            requestRadioAudioFocus()
             ensureWebViewActiveForPlayback()
             webView?.let { wv ->
                 wv.settings.mediaPlaybackRequiresUserGesture = false
@@ -931,13 +842,12 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                             return cacheManager.getCachedWebResponse(reqUrl, reqHeaders)
                         }
 
-                        // 2. Online mode: NEVER alter Chromium's live response (keeps audio streams 100% intact).
-                        if (cacheManager.isLikelyAudioUrl(reqUrl, reqHeaders)) {
-                            cacheManager.cacheAudioInBackground(
-                                rawUrl = reqUrl,
-                                requestHeaders = reqHeaders
-                            )
-                        } else if (cacheManager.isCacheablePageAsset(reqUrl)) {
+                        // 2. Online mode: NEVER alter Chromium's live response or duplicate live audio downloads.
+                        // Only mirror lightweight static page assets (HTML/CSS/JS) after the page has rendered.
+                        if (stateNow.hasRenderedContent &&
+                            !cacheManager.isLikelyAudioUrl(reqUrl, reqHeaders) &&
+                            cacheManager.isCacheablePageAsset(reqUrl)
+                        ) {
                             cacheManager.mirrorAssetInBackground(reqUrl, reqHeaders)
                         }
                         return null
@@ -1200,14 +1110,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                             }
                             detectedPlaying = playingFlag
                             detectedExplicitPaused = pausedFlag
-
-                            if (src.startsWith("https://", ignoreCase = true) && _state.value.isOnline) {
-                                cacheManager.cacheAudioInBackground(
-                                    rawUrl = src,
-                                    titleHint = title,
-                                    artistHint = artist
-                                )
-                            }
                         }
                     } catch (_: Exception) {
                     }
@@ -1236,9 +1138,6 @@ class RadioBackgroundHost private constructor(context: Context) : RadioControlLi
                 if (radioIsActivelyPlaying) {
                     if (localPlayerPlaying || localHasCurrentSong) {
                         stopLocalPlaybackAndHideMiniPlayer()
-                    }
-                    if (!hasRadioAudioFocus) {
-                        requestRadioAudioFocus()
                     }
                 }
 
@@ -1908,9 +1807,9 @@ function __sonicletFindControls() {
 
         fun keepAliveAfterTaskRemovedIfInitialized() {
             val host = instance ?: return
-            if (!host.userExplicitlyStartedRadio || !host._state.value.isRadioPlaying) return
+            if (!host._state.value.isRadioConnected) return
             host.mainHandler.post {
-                if (host.userExplicitlyStartedRadio && host._state.value.isRadioPlaying) {
+                if (host._state.value.isRadioConnected) {
                     host.webView?.let { wv ->
                         wv.keepAliveInBackground = true
                         wv.dispatchWindowVisibilityChanged(View.VISIBLE)

@@ -21,7 +21,7 @@
             android:id="@+id/widget_inner"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@drawable/bg_widget_amoled_rounded"
+            android:background="@android:color/transparent"
             android:orientation="vertical"
             android:padding="14dp">
 
@@ -109,21 +109,20 @@
                     android:layout_height="4dp"
                     android:max="100"
                     android:progress="40"
-                    android:progressBackgroundTint="#33FFFFFF"
-                    android:progressTint="#00E676" />
+                    android:progressDrawable="@drawable/bg_widget_progress" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="14dp"
                     android:orientation="horizontal">
 
-                    <View
+                    <FrameLayout
                         android:id="@+id/widget_bar_seek_backward"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1" />
 
-                    <View
+                    <FrameLayout
                         android:id="@+id/widget_bar_seek_forward"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"

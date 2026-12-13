@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_splash_empty,@color/splash_background,@style/Theme.Soniclet.Starting,@style/Theme.Soniclet" />
+    tools:keep="@drawable/ic_splash_empty,@color/splash_background,@style/Theme.Soniclet.Starting,@style/Theme.Soniclet,@layout/widget_*,@drawable/bg_widget_*,@drawable/widget_preview_image,@drawable/ic_play,@drawable/ic_pause,@drawable/ic_next,@drawable/ic_previous,@drawable/ic_favorite_*,@drawable/ic_shuffle_*,@drawable/ic_repeat_*,@drawable/ic_rewind_10,@drawable/ic_fast_forward_10,@drawable/ic_widget_*,@drawable/ic_soniclet_app_logo,@xml/widget_*" />

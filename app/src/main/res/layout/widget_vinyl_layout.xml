@@ -21,7 +21,7 @@
             android:id="@+id/widget_inner"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@drawable/bg_widget_amoled_rounded"
+            android:background="@android:color/transparent"
             android:gravity="center"
             android:orientation="vertical"
             android:padding="12dp">
@@ -42,7 +42,7 @@
                     android:contentDescription="Vinyl artwork" />
 
                 <!-- Center Spindle Hole -->
-                <View
+                <FrameLayout
                     android:layout_width="14dp"
                     android:layout_height="14dp"
                     android:layout_gravity="center"

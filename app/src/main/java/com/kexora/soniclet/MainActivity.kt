@@ -7,7 +7,9 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
@@ -43,12 +46,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -286,6 +291,31 @@ class MainActivity : ComponentActivity() {
                 backgroundMetrics = currentBgMetrics
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
+                    // Persistent non-touchable 1dp host so an active Radio WebView stays attached to the window
+                    // across tab switches and screen lock without Android suspending Chromium's media pipeline.
+                    if (radioHostState.isRadioConnected) {
+                        AndroidView(
+                            modifier = Modifier
+                                .size(1.dp)
+                                .alpha(0f),
+                            factory = { ctx ->
+                                FrameLayout(ctx).apply {
+                                    layoutParams = ViewGroup.LayoutParams(1, 1)
+                                    isClickable = false
+                                    isFocusable = false
+                                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                    radioHost.registerPersistentParkingContainer(this)
+                                }
+                            },
+                            update = { container ->
+                                radioHost.registerPersistentParkingContainer(container)
+                            },
+                            onRelease = { container ->
+                                radioHost.unregisterPersistentParkingContainer(container)
+                            }
+                        )
+                    }
+
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
@@ -507,7 +537,7 @@ class MainActivity : ComponentActivity() {
                                                                 hostState = radioHostState,
                                                                 onOpenRadioTab = { viewModel.selectTab(NavigationTab.RADIO) },
                                                                 onTogglePlayPause = { radioHost.onRadioTogglePlayPause() },
-                                                                onStopRadio = { radioHost.stopBackgroundPlayback() }
+                                                                onStopRadio = { radioHost.setRadioConnected(false) }
                                                             )
                                                         }
                                                     }

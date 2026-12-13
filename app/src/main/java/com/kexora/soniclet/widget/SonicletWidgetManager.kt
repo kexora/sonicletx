@@ -303,38 +303,84 @@ object SonicletWidgetManager {
         isShuffle: Boolean,
         isHeartPop: Boolean
     ) {
-        val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-        val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-        val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+        try {
+            val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+            val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
 
-        val width = if (minWidth == 0) 250 else minWidth
-        val height = if (maxHeight == 0) 110 else maxHeight
-        val repeatMode = try { RepeatMode.valueOf(repeatModeStr) } catch (_: Exception) { RepeatMode.OFF }
+            val width = if (minWidth == 0) 250 else minWidth
+            val height = if (maxHeight == 0) 110 else maxHeight
+            val repeatMode = try { RepeatMode.valueOf(repeatModeStr) } catch (_: Exception) { RepeatMode.OFF }
 
-        val views = when {
-            width < 110 && height < 110 -> buildTinyRemoteViews(
-                context, title, contentUriString, artUriString, isPlaying
-            )
-            width < 220 && height < 110 -> buildSmallBarRemoteViews(
-                context, title, artist, contentUriString, artUriString, isPlaying
-            )
-            width >= 220 && height < 110 -> buildCompactRemoteViews(
-                context, title, artist, contentUriString, artUriString, isPlaying, isFavorite, durationMs, positionMs, isHeartPop
-            )
-            width < 200 && height in 110..179 -> buildSquareRemoteViews(
-                context, title, artist, contentUriString, artUriString, isPlaying
-            )
-            width >= 200 && height in 110..179 -> buildCardRemoteViews(
-                context, title, artist, album, contentUriString, artUriString, durationMs, positionMs, isPlaying, isFavorite, repeatMode, isShuffle, isHeartPop
-            )
-            height >= 180 && width < 230 -> buildVinylRemoteViews(
-                context, title, artist, contentUriString, artUriString, isPlaying, isFavorite, isShuffle, isHeartPop
-            )
-            else -> buildProRemoteViews(
-                context, title, artist, album, contentUriString, artUriString, filePath, durationMs, positionMs, isPlaying, isFavorite, repeatMode, isShuffle, isHeartPop
-            )
+            val views = when {
+                width < 110 && height < 110 -> buildTinyRemoteViews(
+                    context, title, contentUriString, artUriString, isPlaying
+                )
+                width < 220 && height < 110 -> buildSmallBarRemoteViews(
+                    context, title, artist, contentUriString, artUriString, isPlaying
+                )
+                width >= 220 && height < 110 -> buildCompactRemoteViews(
+                    context, title, artist, contentUriString, artUriString, isPlaying, isFavorite, durationMs, positionMs, isHeartPop
+                )
+                width < 200 && height in 110..179 -> buildSquareRemoteViews(
+                    context, title, artist, contentUriString, artUriString, isPlaying
+                )
+                width >= 200 && height in 110..179 -> buildCardRemoteViews(
+                    context, title, artist, album, contentUriString, artUriString, durationMs, positionMs, isPlaying, isFavorite, repeatMode, isShuffle, isHeartPop
+                )
+                height >= 180 && width < 230 -> buildVinylRemoteViews(
+                    context, title, artist, contentUriString, artUriString, isPlaying, isFavorite, isShuffle, isHeartPop
+                )
+                else -> buildProRemoteViews(
+                    context, title, artist, album, contentUriString, artUriString, filePath, durationMs, positionMs, isPlaying, isFavorite, repeatMode, isShuffle, isHeartPop
+                )
+            }
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        } catch (t: Throwable) {
+            android.util.Log.e("SonicletWidget", "Widget render/update failed for id=$appWidgetId", t)
+            runCatching {
+                appWidgetManager.updateAppWidget(
+                    appWidgetId,
+                    buildSafeFallbackRemoteViews(context, title, artist, isPlaying)
+                )
+            }
         }
-        appWidgetManager.updateAppWidget(appWidgetId, views)
+    }
+
+    private fun buildSafeFallbackRemoteViews(
+        context: Context,
+        title: String,
+        artist: String,
+        isPlaying: Boolean
+    ): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_small_bar_layout)
+        views.setImageViewResource(R.id.widget_dynamic_bg, R.drawable.bg_widget_amoled_rounded)
+        views.setViewVisibility(R.id.widget_dynamic_bg, View.VISIBLE)
+        views.setImageViewResource(R.id.widget_art, R.drawable.ic_widget_music)
+        views.setViewVisibility(R.id.widget_art, View.VISIBLE)
+        views.setTextViewText(R.id.widget_title, title.ifBlank { "Soniclet Music" })
+        views.setTextColor(R.id.widget_title, Color.WHITE)
+        views.setTextViewText(R.id.widget_artist, artist.ifBlank { "Tap to play" })
+        views.setTextColor(R.id.widget_artist, Color.parseColor("#B8BCC2"))
+        views.setImageViewResource(
+            R.id.widget_btn_play,
+            if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+        )
+        applyIconTint(views, R.id.widget_btn_play, Color.WHITE)
+        applyIconTint(views, R.id.widget_btn_prev, Color.WHITE)
+        applyIconTint(views, R.id.widget_btn_next, Color.WHITE)
+        views.setOnClickPendingIntent(
+            R.id.widget_root,
+            getLaunchAppPendingIntent(context, 111, actionStr = "com.kexora.soniclet.ACTION_OPEN_TAB", targetTab = "NOW_PLAYING")
+        )
+        views.setOnClickPendingIntent(
+            R.id.widget_info_container,
+            getLaunchAppPendingIntent(context, 112, actionStr = "com.kexora.soniclet.ACTION_OPEN_TAB", targetTab = "NOW_PLAYING")
+        )
+        views.setOnClickPendingIntent(R.id.widget_btn_prev, getActionPendingIntent(context, NotificationActionReceiver.ACTION_PREVIOUS, 113))
+        views.setOnClickPendingIntent(R.id.widget_btn_play, getActionPendingIntent(context, NotificationActionReceiver.ACTION_PLAY_PAUSE, 114))
+        views.setOnClickPendingIntent(R.id.widget_btn_next, getActionPendingIntent(context, NotificationActionReceiver.ACTION_NEXT, 115))
+        return views
     }
 
     private fun readAccentColor(prefs: SharedPreferences): Int {
@@ -364,7 +410,9 @@ object SonicletWidgetManager {
     }
 
     private fun applyIconTint(views: RemoteViews, viewId: Int, tintColor: Int) {
-        views.setInt(viewId, "setColorFilter", tintColor)
+        if (viewId != 0) {
+            views.setInt(viewId, "setColorFilter", tintColor)
+        }
     }
 
     // PendingIntent Generators
@@ -419,17 +467,15 @@ object SonicletWidgetManager {
         val rawArtBitmap = loadRawArtworkBitmap(context, contentUriString, artUriString)
         val hasRealCoverArt = rawArtBitmap != null
 
-        views.setInt(R.id.widget_inner, "setBackgroundResource", 0)
-
         if (hasRealCoverArt) {
-            val roundedArt = getRoundedCornerBitmap(rawArtBitmap!!, 220, 220, cornerRadiusFloat * 55f)
+            val roundedArt = getRoundedCornerBitmap(rawArtBitmap!!, 144, 144, cornerRadiusFloat * 36f)
             views.setImageViewBitmap(R.id.widget_art, roundedArt)
             views.setViewVisibility(R.id.widget_art, View.VISIBLE)
             views.setViewVisibility(R.id.widget_dynamic_bg, View.GONE)
             views.setViewVisibility(R.id.widget_scrim, View.VISIBLE)
         } else {
             val dynBg = getGeneratedBgBitmap(
-                220, 220, null, false, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, 0.35f
+                144, 144, null, false, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, 0.35f
             )
             views.setImageViewBitmap(R.id.widget_dynamic_bg, dynBg)
             views.setViewVisibility(R.id.widget_dynamic_bg, View.VISIBLE)
@@ -437,7 +483,6 @@ object SonicletWidgetManager {
             views.setViewVisibility(R.id.widget_scrim, View.GONE)
         }
 
-        views.setImageViewResource(R.id.widget_btn_play, 0)
         views.setImageViewBitmap(R.id.widget_btn_play, createPlayButtonBitmap(context, isPlaying, accentColor, cornerRadiusFloat))
         views.setOnClickPendingIntent(
             R.id.widget_root,
@@ -477,9 +522,8 @@ object SonicletWidgetManager {
         views.setImageViewBitmap(R.id.widget_art, artBitmap)
         views.setViewVisibility(R.id.widget_art, View.VISIBLE)
 
-        views.setInt(R.id.widget_inner, "setBackgroundResource", 0)
         val dynBg = getGeneratedBgBitmap(
-            640, 180, rawArtBitmap ?: artBitmap, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
+            300, 84, rawArtBitmap ?: artBitmap, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
         )
         views.setImageViewBitmap(R.id.widget_dynamic_bg, dynBg)
         views.setViewVisibility(R.id.widget_dynamic_bg, View.VISIBLE)
@@ -496,7 +540,6 @@ object SonicletWidgetManager {
         applyIconTint(views, R.id.widget_btn_prev, iconTint)
         applyIconTint(views, R.id.widget_btn_next, iconTint)
 
-        views.setImageViewResource(R.id.widget_btn_play, 0)
         views.setImageViewBitmap(R.id.widget_btn_play, createPlayButtonBitmap(context, isPlaying, accentColor, cornerRadiusFloat))
 
         views.setOnClickPendingIntent(
@@ -542,15 +585,14 @@ object SonicletWidgetManager {
 
         val rawArtBitmap = loadRawArtworkBitmap(context, contentUriString, artUriString)
         val hasRealCoverArt = rawArtBitmap != null
-        val artBitmap = loadArtworkBitmap(context, contentUriString, artUriString, 140, 140, 14f)
+        val artBitmap = loadArtworkBitmap(context, contentUriString, artUriString, 128, 128, 14f)
         val lightMode = isLightSurface(theme, bgCoverArt, hasRealCoverArt)
 
         views.setImageViewBitmap(R.id.widget_art, artBitmap)
         views.setViewVisibility(R.id.widget_art, View.VISIBLE)
 
-        views.setInt(R.id.widget_inner, "setBackgroundResource", 0)
         val dynBg = getGeneratedBgBitmap(
-            800, 200, rawArtBitmap ?: artBitmap, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
+            320, 96, rawArtBitmap ?: artBitmap, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
         )
         views.setImageViewBitmap(R.id.widget_dynamic_bg, dynBg)
         views.setViewVisibility(R.id.widget_dynamic_bg, View.VISIBLE)
@@ -564,7 +606,6 @@ object SonicletWidgetManager {
         views.setTextViewText(R.id.widget_artist, artist)
         views.setTextColor(R.id.widget_artist, subtitleColor)
 
-        views.setImageViewResource(R.id.widget_btn_play, 0)
         views.setImageViewBitmap(R.id.widget_btn_play, createPlayButtonBitmap(context, isPlaying, accentColor, cornerRadiusFloat))
 
         applyIconTint(views, R.id.widget_btn_prev, iconTint)
@@ -626,15 +667,14 @@ object SonicletWidgetManager {
 
         val rawArtBitmap = loadRawArtworkBitmap(context, contentUriString, artUriString)
         val hasRealCoverArt = rawArtBitmap != null
-        val artBitmap = loadArtworkBitmap(context, contentUriString, artUriString, 180, 180, 16f)
+        val artBitmap = loadArtworkBitmap(context, contentUriString, artUriString, 128, 128, 16f)
         val lightMode = isLightSurface(theme, bgCoverArt, hasRealCoverArt)
 
         views.setImageViewBitmap(R.id.widget_art, artBitmap)
         views.setViewVisibility(R.id.widget_art, View.VISIBLE)
 
-        views.setInt(R.id.widget_inner, "setBackgroundResource", 0)
         val dynBg = getGeneratedBgBitmap(
-            400, 400, rawArtBitmap ?: artBitmap, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
+            220, 220, rawArtBitmap ?: artBitmap, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
         )
         views.setImageViewBitmap(R.id.widget_dynamic_bg, dynBg)
         views.setViewVisibility(R.id.widget_dynamic_bg, View.VISIBLE)
@@ -651,7 +691,6 @@ object SonicletWidgetManager {
         applyIconTint(views, R.id.widget_btn_prev, iconTint)
         applyIconTint(views, R.id.widget_btn_next, iconTint)
 
-        views.setImageViewResource(R.id.widget_btn_play, 0)
         views.setImageViewBitmap(R.id.widget_btn_play, createPlayButtonBitmap(context, isPlaying, accentColor, cornerRadiusFloat))
 
         views.setOnClickPendingIntent(R.id.widget_root, getLaunchAppPendingIntent(context, 121, actionStr = "com.kexora.soniclet.ACTION_OPEN_TAB", targetTab = "NOW_PLAYING"))
@@ -688,14 +727,13 @@ object SonicletWidgetManager {
 
         val rawArtBitmap = loadRawArtworkBitmap(context, contentUriString, artUriString)
         val hasRealCoverArt = rawArtBitmap != null
-        val circleArt = loadCircularArtworkBitmap(context, contentUriString, artUriString, 180)
+        val circleArt = loadCircularArtworkBitmap(context, contentUriString, artUriString, 128)
         val lightMode = isLightSurface(theme, bgCoverArt, hasRealCoverArt)
 
         views.setImageViewBitmap(R.id.widget_art, circleArt)
 
-        views.setInt(R.id.widget_inner, "setBackgroundResource", 0)
         val dynBg = getGeneratedBgBitmap(
-            420, 420, rawArtBitmap ?: circleArt, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
+            220, 220, rawArtBitmap ?: circleArt, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
         )
         views.setImageViewBitmap(R.id.widget_dynamic_bg, dynBg)
         views.setViewVisibility(R.id.widget_dynamic_bg, View.VISIBLE)
@@ -712,7 +750,6 @@ object SonicletWidgetManager {
         applyIconTint(views, R.id.widget_btn_prev, iconTint)
         applyIconTint(views, R.id.widget_btn_next, iconTint)
 
-        views.setImageViewResource(R.id.widget_btn_play, 0)
         views.setImageViewBitmap(R.id.widget_btn_play, createPlayButtonBitmap(context, isPlaying, accentColor, cornerRadiusFloat))
 
         views.setImageViewResource(R.id.widget_btn_fav, if (isFavorite) R.drawable.ic_favorite_filled else R.drawable.ic_favorite_border)
@@ -777,15 +814,14 @@ object SonicletWidgetManager {
 
         val rawArtBitmap = loadRawArtworkBitmap(context, contentUriString, artUriString)
         val hasRealCoverArt = rawArtBitmap != null
-        val artBitmap = loadArtworkBitmap(context, contentUriString, artUriString, 180, 180, 18f)
+        val artBitmap = loadArtworkBitmap(context, contentUriString, artUriString, 128, 128, 16f)
         val lightMode = isLightSurface(theme, bgCoverArt, hasRealCoverArt)
 
         views.setImageViewBitmap(R.id.widget_art, artBitmap)
         views.setViewVisibility(R.id.widget_art, View.VISIBLE)
 
-        views.setInt(R.id.widget_inner, "setBackgroundResource", 0)
         val dynBg = getGeneratedBgBitmap(
-            800, 340, rawArtBitmap ?: artBitmap, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
+            320, 150, rawArtBitmap ?: artBitmap, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
         )
         views.setImageViewBitmap(R.id.widget_dynamic_bg, dynBg)
         views.setViewVisibility(R.id.widget_dynamic_bg, View.VISIBLE)
@@ -813,7 +849,6 @@ object SonicletWidgetManager {
             views.setViewVisibility(R.id.widget_progress_container, View.GONE)
         }
 
-        views.setImageViewResource(R.id.widget_btn_play, 0)
         views.setImageViewBitmap(R.id.widget_btn_play, createPlayButtonBitmap(context, isPlaying, accentColor, cornerRadiusFloat))
 
         applyIconTint(views, R.id.widget_btn_prev, iconTint)
@@ -905,15 +940,14 @@ object SonicletWidgetManager {
 
         val rawArtBitmap = loadRawArtworkBitmap(context, contentUriString, artUriString)
         val hasRealCoverArt = rawArtBitmap != null
-        val artBitmap = loadArtworkBitmap(context, contentUriString, artUriString, 220, 220, 20f)
+        val artBitmap = loadArtworkBitmap(context, contentUriString, artUriString, 116, 116, 16f)
         val lightMode = isLightSurface(theme, bgCoverArt, hasRealCoverArt)
 
         views.setImageViewBitmap(R.id.widget_art, artBitmap)
         views.setViewVisibility(R.id.widget_art, View.VISIBLE)
 
-        views.setInt(R.id.widget_inner, "setBackgroundResource", 0)
         val dynBg = getGeneratedBgBitmap(
-            800, 520, rawArtBitmap ?: artBitmap, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
+            260, 168, rawArtBitmap ?: artBitmap, hasRealCoverArt, bgCoverArt, dynamicTheme, theme, cornerRadiusFloat, opacity, accentColor, blur
         )
         views.setImageViewBitmap(R.id.widget_dynamic_bg, dynBg)
         views.setViewVisibility(R.id.widget_dynamic_bg, View.VISIBLE)
@@ -939,7 +973,7 @@ object SonicletWidgetManager {
         if (showProgress && durationMs > 0) {
             views.setViewVisibility(R.id.widget_progress_section, View.VISIBLE)
             val progressPercent = ((positionMs.toFloat() / durationMs.toFloat()) * 100).toInt().coerceIn(0, 100)
-            val waveformBitmap = generateWaveformBitmap(420, 56, progressPercent, accentColor)
+            val waveformBitmap = generateWaveformBitmap(280, 40, progressPercent, accentColor)
             views.setImageViewBitmap(R.id.widget_waveform, waveformBitmap)
             views.setTextViewText(R.id.widget_time_elapsed, formatTime(positionMs))
             views.setTextViewText(R.id.widget_time_total, formatTime(durationMs))
@@ -954,7 +988,6 @@ object SonicletWidgetManager {
             views.setViewVisibility(R.id.widget_progress_section, View.GONE)
         }
 
-        views.setImageViewResource(R.id.widget_btn_play, 0)
         views.setImageViewBitmap(R.id.widget_btn_play, createPlayButtonBitmap(context, isPlaying, accentColor, cornerRadiusFloat))
 
         applyIconTint(views, R.id.widget_btn_queue, iconTint)
@@ -1013,21 +1046,23 @@ object SonicletWidgetManager {
     }
 
     private fun generateWaveformBitmap(width: Int, height: Int, progressPercent: Int, accentColor: Int): Bitmap {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val safeW = width.coerceIn(1, 280)
+        val safeH = height.coerceIn(1, 40)
+        val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paintPlayed = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentColor
-            strokeWidth = 6f
+            strokeWidth = 4.5f
             strokeCap = Paint.Cap.ROUND
         }
         val paintUnplayed = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(72, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-            strokeWidth = 6f
+            strokeWidth = 4.5f
             strokeCap = Paint.Cap.ROUND
         }
 
         val barCount = 40
-        val spacing = width / barCount.toFloat()
+        val spacing = safeW / barCount.toFloat()
         val heights = floatArrayOf(
             0.25f, 0.45f, 0.35f, 0.65f, 0.85f, 1.0f, 0.72f, 0.52f, 0.42f, 0.55f,
             0.90f, 0.62f, 0.35f, 0.45f, 0.72f, 0.92f, 0.80f, 0.52f, 0.34f, 0.25f,
@@ -1037,9 +1072,9 @@ object SonicletWidgetManager {
 
         val progressIndex = (progressPercent / 100f * barCount).toInt()
         for (i in 0 until barCount) {
-            val h = heights[i % heights.size] * (height - 8f)
+            val h = heights[i % heights.size] * (safeH - 6f)
             val x = i * spacing + spacing / 2f
-            val y1 = (height - h) / 2f
+            val y1 = (safeH - h) / 2f
             val y2 = y1 + h
             canvas.drawLine(x, y1, x, y2, if (i < progressIndex) paintPlayed else paintUnplayed)
         }
@@ -1159,11 +1194,13 @@ object SonicletWidgetManager {
         accentColor: Int,
         blurPercent: Float = 0.55f
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val safeW = width.coerceIn(1, 320)
+        val safeH = height.coerceIn(1, 220)
+        val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val maxRadius = minOf(width, height) / 2f
+        val maxRadius = minOf(safeW, safeH) / 2f
         val radius = cornerRadiusFloat.coerceIn(0f, 1f) * maxRadius
-        val bounds = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        val bounds = RectF(0f, 0f, safeW.toFloat(), safeH.toFloat())
         val alpha = opacity.coerceIn(0.20f, 1f)
 
         val clipPath = Path().apply {
@@ -1180,33 +1217,36 @@ object SonicletWidgetManager {
             val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             val srcW = bitmapToDraw.width.toFloat().coerceAtLeast(1f)
             val srcH = bitmapToDraw.height.toFloat().coerceAtLeast(1f)
-            val scale = maxOf(width / srcW, height / srcH)
+            val scale = maxOf(safeW / srcW, safeH / srcH)
             val scaledW = srcW * scale
             val scaledH = srcH * scale
-            val dx = (width - scaledW) / 2f
-            val dy = (height - scaledH) / 2f
+            val dx = (safeW - scaledW) / 2f
+            val dy = (safeH - scaledH) / 2f
             canvas.drawBitmap(bitmapToDraw, null, RectF(dx, dy, dx + scaledW, dy + scaledH), artPaint)
             if (bitmapToDraw != artBitmap) bitmapToDraw.recycle()
 
             val topScrimAlpha = ((0.35f + alpha * 0.45f).coerceIn(0.35f, 0.88f) * 255).toInt()
             val bottomScrimAlpha = ((0.55f + alpha * 0.38f).coerceIn(0.55f, 0.94f) * 255).toInt()
             paint.shader = LinearGradient(
-                0f, 0f, 0f, height.toFloat(),
+                0f, 0f, 0f, safeH.toFloat(),
                 Color.argb(topScrimAlpha, 8, 12, 10),
                 Color.argb(bottomScrimAlpha, 6, 8, 7),
                 Shader.TileMode.CLAMP
             )
             canvas.drawRect(bounds, paint)
         } else if ((theme == "ALBUM_COLOR" || dynamicTheme) && artBitmap != null) {
-            val palette = Palette.from(artBitmap).generate()
-            val dominant = palette.getDominantColor(Color.parseColor("#16231D"))
+            val dominant = try {
+                Palette.from(artBitmap).generate().getDominantColor(Color.parseColor("#16231D"))
+            } catch (_: Exception) {
+                Color.parseColor("#16231D")
+            }
             val hsv = FloatArray(3)
             Color.colorToHSV(dominant, hsv)
             hsv[2] = (hsv[2] * 0.36f).coerceIn(0.10f, 0.32f)
             val darkDom = Color.HSVToColor(hsv)
             val deeper = ColorUtils.blendARGB(darkDom, Color.BLACK, 0.45f)
             paint.shader = LinearGradient(
-                0f, 0f, width.toFloat(), height.toFloat(),
+                0f, 0f, safeW.toFloat(), safeH.toFloat(),
                 ColorUtils.setAlphaComponent(darkDom, (alpha * 255).toInt()),
                 ColorUtils.setAlphaComponent(deeper, (alpha * 255).toInt()),
                 Shader.TileMode.CLAMP
@@ -1216,7 +1256,7 @@ object SonicletWidgetManager {
             when (theme) {
                 "LIGHT_GLASS" -> {
                     paint.shader = LinearGradient(
-                        0f, 0f, 0f, height.toFloat(),
+                        0f, 0f, 0f, safeH.toFloat(),
                         Color.argb((alpha * 242).toInt(), 246, 248, 247),
                         Color.argb((alpha * 242).toInt(), 230, 236, 233),
                         Shader.TileMode.CLAMP
@@ -1224,7 +1264,7 @@ object SonicletWidgetManager {
                 }
                 "GLASS", "FROSTED" -> {
                     paint.shader = LinearGradient(
-                        0f, 0f, 0f, height.toFloat(),
+                        0f, 0f, 0f, safeH.toFloat(),
                         Color.argb((alpha * 218).toInt(), 24, 30, 28),
                         Color.argb((alpha * 228).toInt(), 12, 16, 15),
                         Shader.TileMode.CLAMP
@@ -1232,7 +1272,7 @@ object SonicletWidgetManager {
                 }
                 "ACCENT" -> {
                     paint.shader = LinearGradient(
-                        0f, 0f, width.toFloat(), height.toFloat(),
+                        0f, 0f, safeW.toFloat(), safeH.toFloat(),
                         Color.argb((alpha * 110).toInt(), Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
                         Color.argb((alpha * 248).toInt(), 8, 11, 10),
                         Shader.TileMode.CLAMP
@@ -1271,7 +1311,7 @@ object SonicletWidgetManager {
                     if (parsed.scheme == "file" && !parsed.path.isNullOrBlank()) {
                         com.kexora.soniclet.utils.CustomArtworkManager.decodeFileSampled(
                             filePath = parsed.path!!,
-                            maxDimPx = 512,
+                            maxDimPx = 256,
                             preferredConfig = Bitmap.Config.ARGB_8888
                         )?.let { return it }
                     } else {
@@ -1295,7 +1335,7 @@ object SonicletWidgetManager {
                 context = context,
                 songId = songId,
                 audioUri = contentUri,
-                maxDimPx = 512,
+                maxDimPx = 256,
                 preferredConfig = Bitmap.Config.ARGB_8888
             )
         }
@@ -1325,12 +1365,14 @@ object SonicletWidgetManager {
     }
 
     private fun getRoundedCornerBitmap(bitmap: Bitmap, width: Int, height: Int, radiusDp: Float): Bitmap {
-        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val safeW = width.coerceIn(1, 144)
+        val safeH = height.coerceIn(1, 144)
+        val output = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-        val radiusPx = (radiusDp * 2.0f).coerceAtMost(minOf(width, height) / 2f)
-        val rect = Rect(0, 0, width, height)
+        val radiusPx = (radiusDp * 2.0f).coerceAtMost(minOf(safeW, safeH) / 2f)
+        val rect = Rect(0, 0, safeW, safeH)
         val rectF = RectF(rect)
 
         canvas.drawRoundRect(rectF, radiusPx, radiusPx, paint)
@@ -1398,19 +1440,19 @@ object SonicletWidgetManager {
         accentColor: Int,
         cornerRadiusFloat: Float = 0.55f
     ): Bitmap {
-        val sizePx = 104
+        val sizePx = 88
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
 
-        val buttonRadius = 18f + (cornerRadiusFloat.coerceIn(0f, 1f) * 34f)
+        val buttonRadius = 15f + (cornerRadiusFloat.coerceIn(0f, 1f) * 29f)
         val bounds = RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat())
         canvas.drawRoundRect(bounds, buttonRadius, buttonRadius, paint)
 
         val iconId = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
         val drawable = ContextCompat.getDrawable(context, iconId)?.mutate()
         if (drawable != null) {
-            val paddingPx = 26
+            val paddingPx = 22
             drawable.setBounds(paddingPx, paddingPx, sizePx - paddingPx, sizePx - paddingPx)
             val isBrightAccent = ColorUtils.calculateLuminance(accentColor) > 0.42
             DrawableCompat.setTint(drawable, if (isBrightAccent) Color.parseColor("#0A0F0D") else Color.WHITE)
@@ -1436,14 +1478,18 @@ object SonicletWidgetManager {
                 val isPlaying = prefs.getBoolean(CACHE_IS_PLAYING, false)
                 val isFav = prefs.getBoolean(CACHE_IS_FAV, false)
 
-                val previewViews = when (widgetTypeIndex) {
-                    0 -> buildTinyRemoteViews(context, title, contentUri, artUri, isPlaying)
-                    1 -> buildSmallBarRemoteViews(context, title, artist, contentUri, artUri, isPlaying)
-                    2 -> buildCompactRemoteViews(context, title, artist, contentUri, artUri, isPlaying, isFav, duration, position)
-                    3 -> buildSquareRemoteViews(context, title, artist, contentUri, artUri, isPlaying)
-                    4 -> buildVinylRemoteViews(context, title, artist, contentUri, artUri, isPlaying, isFav, false)
-                    5 -> buildCardRemoteViews(context, title, artist, album, contentUri, artUri, duration, position, isPlaying, isFav, RepeatMode.OFF, false)
-                    else -> buildProRemoteViews(context, title, artist, album, contentUri, artUri, path, duration, position, isPlaying, isFav, RepeatMode.OFF, false)
+                val previewViews = runCatching {
+                    when (widgetTypeIndex) {
+                        0 -> buildTinyRemoteViews(context, title, contentUri, artUri, isPlaying)
+                        1 -> buildSmallBarRemoteViews(context, title, artist, contentUri, artUri, isPlaying)
+                        2 -> buildCompactRemoteViews(context, title, artist, contentUri, artUri, isPlaying, isFav, duration, position)
+                        3 -> buildSquareRemoteViews(context, title, artist, contentUri, artUri, isPlaying)
+                        4 -> buildVinylRemoteViews(context, title, artist, contentUri, artUri, isPlaying, isFav, false)
+                        5 -> buildCardRemoteViews(context, title, artist, album, contentUri, artUri, duration, position, isPlaying, isFav, RepeatMode.OFF, false)
+                        else -> buildProRemoteViews(context, title, artist, album, contentUri, artUri, path, duration, position, isPlaying, isFav, RepeatMode.OFF, false)
+                    }
+                }.getOrElse {
+                    buildSafeFallbackRemoteViews(context, title, artist, isPlaying)
                 }
                 val extras = Bundle().apply {
                     putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, previewViews)

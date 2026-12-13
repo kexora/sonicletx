@@ -8,7 +8,11 @@ import android.os.Bundle
 class SonicletWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
-        SonicletWidgetManager.updateAllWidgetsFromCache(context)
+        for (appWidgetId in appWidgetIds) {
+            runCatching {
+                SonicletWidgetManager.updateWidgetById(context, appWidgetManager, appWidgetId)
+            }
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -18,11 +22,15 @@ class SonicletWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle?
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        SonicletWidgetManager.updateWidgetById(context, appWidgetManager, appWidgetId)
+        runCatching {
+            SonicletWidgetManager.updateWidgetById(context, appWidgetManager, appWidgetId)
+        }
     }
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        SonicletWidgetManager.updateAllWidgetsFromCache(context)
+        runCatching {
+            SonicletWidgetManager.updateAllWidgetsFromCache(context)
+        }
     }
 }

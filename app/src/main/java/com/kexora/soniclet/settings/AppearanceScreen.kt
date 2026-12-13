@@ -111,7 +111,7 @@ fun AppearanceSettingsSubPage(
             .verticalScroll(scrollState)
     ) {
         // ==========================================
-        // 1. THEME MODE (SINGLE SEGMENTED PILL BAR)
+        // 1. THEME MODE (3 INDEPENDENT FLOATING PILLS)
         // ==========================================
         EdgeSectionHeader(title = "THEME MODE")
 
@@ -126,11 +126,8 @@ fun AppearanceSettingsSubPage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             themeOptions.forEach { (theme, label, icon) ->
@@ -138,14 +135,16 @@ fun AppearanceSettingsSubPage(
                 Surface(
                     onClick = { onSelectAppTheme(theme) },
                     shape = CircleShape,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = if (isSelected) 2.dp else 0.dp,
                     modifier = Modifier
                         .weight(1f)
+                        .height(38.dp)
                         .testTag("theme_mode_${theme.name.lowercase()}")
                 ) {
                     Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
+                        modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -157,7 +156,8 @@ fun AppearanceSettingsSubPage(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp
                             ),
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -279,7 +279,7 @@ fun AppearanceSettingsSubPage(
                 .fillMaxWidth()
                 .padding(vertical = 6.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items(bgModes) { (mode, label) ->
@@ -302,16 +302,25 @@ fun AppearanceSettingsSubPage(
                     shape = CircleShape,
                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.testTag("bg_mode_${mode.lowercase()}")
+                    shadowElevation = if (isSelected) 2.dp else 0.dp,
+                    modifier = Modifier
+                        .height(34.dp)
+                        .testTag("bg_mode_${mode.lowercase()}")
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 12.5.sp
-                        ),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.5.sp
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }

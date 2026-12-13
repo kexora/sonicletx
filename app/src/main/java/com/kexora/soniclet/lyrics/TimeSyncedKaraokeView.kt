@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -144,9 +145,18 @@ fun TimeSyncedKaraokeView(
         }
     }
 
-    val activeAccent = if (isKariModeEnabled) vibrantColor else MaterialTheme.colorScheme.primary
-    val pillFill = Color.White.copy(alpha = 0.09f)
-    val pillBorder = Color.White.copy(alpha = 0.14f)
+    val isOverlayOnDarkArt = onReturnToArt != null
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val primaryAccent = MaterialTheme.colorScheme.primary
+    val onPrimaryAccent = MaterialTheme.colorScheme.onPrimary
+    val headlineColor = if (isOverlayOnDarkArt) Color.White else MaterialTheme.colorScheme.onSurface
+    val secondaryColor = if (isOverlayOnDarkArt) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val inactiveLyricColor = if (isOverlayOnDarkArt) Color.White.copy(alpha = 0.48f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+    val activeLyricColor = if (isOverlayOnDarkArt) Color.White else primaryAccent
+    val pillFill = if (isOverlayOnDarkArt) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerHigh
+    val pillContent = if (isOverlayOnDarkArt) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurface
+    val karaokeInactiveFill = if (isOverlayOnDarkArt) Color.White.copy(alpha = 0.12f) else primaryAccent.copy(alpha = 0.12f)
+    val karaokeInactiveContent = if (isOverlayOnDarkArt) Color.White.copy(alpha = 0.92f) else primaryAccent
     val offsetSecondsFormatted = remember(syncOffsetMs) {
         String.format(Locale.US, "%+.1fs", syncOffsetMs / 1000.0)
     }
@@ -154,7 +164,7 @@ fun TimeSyncedKaraokeView(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // SINGLE CLEAN NON-COLLIDING TOP PILL ROW:
@@ -162,41 +172,38 @@ fun TimeSyncedKaraokeView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 2.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 2.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 1. Sync Offset Pill
             val isOffsetActive = syncOffsetMs != 0L || showOffsetControls
             Surface(
+                onClick = { showOffsetControls = !showOffsetControls },
                 shape = CircleShape,
-                color = if (isOffsetActive) activeAccent.copy(alpha = 0.22f) else pillFill,
-                border = BorderStroke(0.6.dp, if (isOffsetActive) activeAccent.copy(alpha = 0.55f) else pillBorder),
+                color = if (isOffsetActive) primaryAccent else pillFill,
+                contentColor = if (isOffsetActive) onPrimaryAccent else pillContent,
                 modifier = Modifier
-                    .height(30.dp)
-                    .clip(CircleShape)
-                    .clickable { showOffsetControls = !showOffsetControls }
+                    .height(32.dp)
                     .testTag("lyrics_sync_pill")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Tune,
                         contentDescription = "Sync Offset",
-                        modifier = Modifier.size(13.dp),
-                        tint = if (isOffsetActive) activeAccent else Color.White.copy(alpha = 0.85f)
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = if (syncOffsetMs == 0L) "Sync" else offsetSecondsFormatted,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = if (isOffsetActive) activeAccent else Color.White,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -205,33 +212,30 @@ fun TimeSyncedKaraokeView(
 
             // 2. Karaoke Mode Toggle Pill
             Surface(
+                onClick = onToggleKaraokeMode,
                 shape = CircleShape,
-                color = if (isKaraokeModeEnabled) activeAccent.copy(alpha = 0.22f) else pillFill,
-                border = BorderStroke(0.6.dp, if (isKaraokeModeEnabled) activeAccent.copy(alpha = 0.55f) else pillBorder),
+                color = if (isKaraokeModeEnabled) primaryAccent else karaokeInactiveFill,
+                contentColor = if (isKaraokeModeEnabled) onPrimaryAccent else karaokeInactiveContent,
                 modifier = Modifier
-                    .height(30.dp)
-                    .clip(CircleShape)
-                    .clickable { onToggleKaraokeMode() }
+                    .height(32.dp)
                     .testTag("lyrics_karaoke_pill")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Mic,
                         contentDescription = "Karaoke Mode",
-                        modifier = Modifier.size(13.dp),
-                        tint = if (isKaraokeModeEnabled) activeAccent else Color.White.copy(alpha = 0.78f)
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = if (isKaraokeModeEnabled) "Karaoke" else "Line",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = if (isKaraokeModeEnabled) activeAccent else Color.White.copy(alpha = 0.85f),
                         maxLines = 1,
                         softWrap = false
                     )
@@ -240,21 +244,19 @@ fun TimeSyncedKaraokeView(
 
             // 3. Import .LRC Circle Icon Pill
             Surface(
+                onClick = { filePickerLauncher.launch("*/*") },
                 shape = CircleShape,
                 color = pillFill,
-                border = BorderStroke(0.6.dp, pillBorder),
+                contentColor = pillContent,
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .clickable { filePickerLauncher.launch("*/*") }
+                    .size(32.dp)
                     .testTag("lyrics_import_icon_pill")
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.FolderOpen,
                         contentDescription = "Import .LRC file",
-                        tint = Color.White.copy(alpha = 0.88f),
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
@@ -264,33 +266,30 @@ fun TimeSyncedKaraokeView(
             // 4. Optional Return-to-Art Pill (anchored cleanly on far right with ZERO collision)
             if (onReturnToArt != null) {
                 Surface(
+                    onClick = { onReturnToArt() },
                     shape = CircleShape,
                     color = pillFill,
-                    border = BorderStroke(0.6.dp, pillBorder),
+                    contentColor = Color.White,
                     modifier = Modifier
-                        .height(30.dp)
-                        .clip(CircleShape)
-                        .clickable { onReturnToArt() }
+                        .height(32.dp)
                         .testTag("inline_lyrics_close_pill")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Album,
                             contentDescription = "Show Cover Art",
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = "Art",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             ),
-                            color = Color.White,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -310,16 +309,15 @@ fun TimeSyncedKaraokeView(
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SyncOffsetStepPill("-0.5s") { onAdjustOffset(-500L) }
-                SyncOffsetStepPill("-0.1s") { onAdjustOffset(-100L) }
+                SyncOffsetStepPill("-0.5s", pillFill = pillFill, pillContent = pillContent) { onAdjustOffset(-500L) }
+                SyncOffsetStepPill("-0.1s", pillFill = pillFill, pillContent = pillContent) { onAdjustOffset(-100L) }
 
                 Surface(
                     shape = CircleShape,
-                    color = activeAccent.copy(alpha = 0.16f),
-                    border = BorderStroke(0.6.dp, activeAccent.copy(alpha = 0.45f)),
+                    color = primaryAccent.copy(alpha = 0.14f),
                     modifier = Modifier.height(28.dp)
                 ) {
                     Box(
@@ -333,20 +331,26 @@ fun TimeSyncedKaraokeView(
                                 fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = activeAccent
+                            color = primaryAccent
                         )
                     }
                 }
 
-                SyncOffsetStepPill("+0.1s") { onAdjustOffset(100L) }
-                SyncOffsetStepPill("+0.5s") { onAdjustOffset(500L) }
-                SyncOffsetStepPill("Reset", isAccent = syncOffsetMs != 0L, accentColor = activeAccent) {
+                SyncOffsetStepPill("+0.1s", pillFill = pillFill, pillContent = pillContent) { onAdjustOffset(100L) }
+                SyncOffsetStepPill("+0.5s", pillFill = pillFill, pillContent = pillContent) { onAdjustOffset(500L) }
+                SyncOffsetStepPill(
+                    label = "Reset",
+                    isAccent = syncOffsetMs != 0L,
+                    accentColor = primaryAccent,
+                    pillFill = pillFill,
+                    pillContent = pillContent
+                ) {
                     onResetOffset()
                 }
             }
         }
 
-        // MAIN LYRICS CONTENT (COMPLETELY BOX-FREE DIRECTLY OVER BLURRED BACKDROP)
+        // MAIN LYRICS CONTENT (COMPLETELY BOX-FREE, FULL LIGHT & DARK MODE CONTRAST)
         if (isLyricsLoading) {
             com.kexora.soniclet.ui.components.common.SkeletonLyricsView()
         } else if (lyrics.isEmpty()) {
@@ -358,53 +362,64 @@ fun TimeSyncedKaraokeView(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lyrics,
-                    contentDescription = null,
-                    tint = activeAccent.copy(alpha = 0.90f),
-                    modifier = Modifier.size(44.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .background(primaryAccent.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = null,
+                        tint = primaryAccent,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "No Synced Lyrics",
+                    text = "No Lyrics Found",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = Color.White,
+                    color = headlineColor,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Add a local .lrc file or embed synced lyrics in ID3 Studio.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                    color = Color.White.copy(alpha = 0.62f),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp
+                    ),
+                    color = secondaryColor,
                     textAlign = TextAlign.Center,
                     maxLines = 2
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 Button(
                     onClick = { filePickerLauncher.launch("*/*") },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = activeAccent,
-                        contentColor = Color(0xFF06100B)
+                        containerColor = primaryAccent,
+                        contentColor = onPrimaryAccent
                     ),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 9.dp),
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .height(38.dp)
+                        .height(42.dp)
                         .testTag("lyrics_empty_import_btn")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.FileUpload,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(17.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Import .LRC",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 12.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                     )
@@ -482,9 +497,10 @@ fun TimeSyncedKaraokeView(
                                         KaraokeWordText(
                                             word = word.text,
                                             progress = progress,
-                                            activeColor = Color.White,
-                                            glowColor = activeAccent,
-                                            inactiveColor = Color.White.copy(alpha = 0.42f),
+                                            activeColor = activeLyricColor,
+                                            glowColor = primaryAccent,
+                                            inactiveColor = inactiveLyricColor,
+                                            showGlow = isOverlayOnDarkArt || isDarkSurface,
                                             fontSize = 21.sp
                                         )
                                     }
@@ -496,13 +512,17 @@ fun TimeSyncedKaraokeView(
                                         fontSize = 21.sp,
                                         lineHeight = 28.sp,
                                         fontWeight = FontWeight.Bold,
-                                        shadow = Shadow(
-                                            color = activeAccent.copy(alpha = 0.50f),
-                                            offset = Offset(0f, 0f),
-                                            blurRadius = 18f
-                                        )
+                                        shadow = if (isOverlayOnDarkArt || isDarkSurface) {
+                                            Shadow(
+                                                color = primaryAccent.copy(alpha = 0.42f),
+                                                offset = Offset(0f, 0f),
+                                                blurRadius = 16f
+                                            )
+                                        } else {
+                                            null
+                                        }
                                     ),
-                                    color = Color.White,
+                                    color = activeLyricColor,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -515,7 +535,7 @@ fun TimeSyncedKaraokeView(
                                     lineHeight = 23.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
-                                color = Color.White.copy(alpha = 0.38f),
+                                color = inactiveLyricColor,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -532,19 +552,15 @@ private fun SyncOffsetStepPill(
     label: String,
     isAccent: Boolean = false,
     accentColor: Color = MaterialTheme.colorScheme.primary,
+    pillFill: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    pillContent: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit
 ) {
     Surface(
+        onClick = onClick,
         shape = CircleShape,
-        color = if (isAccent) accentColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
-        border = BorderStroke(
-            0.6.dp,
-            if (isAccent) accentColor.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f)
-        ),
-        modifier = Modifier
-            .height(28.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
+        color = if (isAccent) accentColor.copy(alpha = 0.14f) else pillFill,
+        modifier = Modifier.height(28.dp)
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 10.dp),
@@ -557,7 +573,7 @@ private fun SyncOffsetStepPill(
                     fontWeight = FontWeight.SemiBold,
                     fontFeatureSettings = "tnum"
                 ),
-                color = if (isAccent) accentColor else Color.White.copy(alpha = 0.90f)
+                color = if (isAccent) accentColor else pillContent
             )
         }
     }
@@ -573,6 +589,7 @@ private fun KaraokeWordText(
     activeColor: Color,
     glowColor: Color,
     inactiveColor: Color,
+    showGlow: Boolean,
     fontSize: TextUnit,
     modifier: Modifier = Modifier
 ) {
@@ -580,11 +597,15 @@ private fun KaraokeWordText(
         fontSize = fontSize,
         lineHeight = 28.sp,
         fontWeight = FontWeight.Bold,
-        shadow = Shadow(
-            color = glowColor.copy(alpha = 0.55f),
-            offset = Offset(0f, 0f),
-            blurRadius = 16f
-        )
+        shadow = if (showGlow) {
+            Shadow(
+                color = glowColor.copy(alpha = 0.45f),
+                offset = Offset(0f, 0f),
+                blurRadius = 14f
+            )
+        } else {
+            null
+        }
     )
     val inactiveStyle = MaterialTheme.typography.titleLarge.copy(
         fontSize = fontSize,

@@ -266,8 +266,9 @@ fun HomeScreen(
     var songToEditTags by remember { mutableStateOf<Song?>(null) }
 
     val playerBottomPad = LocalPlayerBottomPadding.current
-    val bottomPadding = remember(playerBottomPad) {
-        maxOf(110.dp, playerBottomPad + 16.dp)
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomPadding = remember(playerBottomPad, navBarBottom) {
+        maxOf(115.dp, playerBottomPad + 20.dp) + navBarBottom
     }
 
     if (uiState.isLoading && uiState.songList.isEmpty()) {
@@ -313,14 +314,14 @@ fun HomeScreen(
         item(key = "home_category_chips") {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items(categories, key = { it }) { category ->
                     val isSelected = selectedCategory == category
                     val chipBg by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                         animationSpec = tween(180),
                         label = "chipBg"
                     )
@@ -331,24 +332,28 @@ fun HomeScreen(
                     )
                     Surface(
                         onClick = { viewModel.setHomeCategory(category) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = CircleShape,
                         color = chipBg,
                         contentColor = chipContent,
-                        border = if (isSelected) null else BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                        ),
-                        modifier = Modifier.testTag("home_category_chip_${category.lowercase()}")
+                        shadowElevation = if (isSelected) 1.5.dp else 0.dp,
+                        modifier = Modifier
+                            .height(32.dp)
+                            .testTag("home_category_chip_${category.lowercase()}")
                     ) {
-                        Text(
-                            text = category,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 12.5.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                            ),
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        ) {
+                            Text(
+                                text = category,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -856,12 +861,11 @@ private fun EditorialMixHeaderStrip(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Sleek compact "View All →" pill button (32.dp height, CircleShape)
+                // Sleek borderless tonal "View All →" pill button (32.dp height, CircleShape)
                 Surface(
                     onClick = onOpenMixPlaylist,
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                     modifier = Modifier.height(32.dp)
                 ) {
                     Box(
@@ -875,7 +879,8 @@ private fun EditorialMixHeaderStrip(
                                 fontWeight = FontWeight.SemiBold
                             ),
                             color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -952,8 +957,7 @@ private fun EmptyCategoryHeaderState(
         Surface(
             onClick = onShowAll,
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
             modifier = Modifier.height(32.dp)
         ) {
             Box(
@@ -966,7 +970,9 @@ private fun EmptyCategoryHeaderState(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     ),
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -1085,14 +1091,13 @@ private fun MediumHorizontalSongCard(
     Column(
         modifier = modifier
             .width(118.dp)
-            .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
     ) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
             border = BorderStroke(
                 width = if (isCurrentSong) 1.5.dp else 0.8.dp,
@@ -1102,7 +1107,9 @@ private fun MediumHorizontalSongCard(
                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)
                 }
             ),
-            modifier = Modifier.size(118.dp)
+            modifier = Modifier
+                .size(118.dp)
+                .clip(RoundedCornerShape(16.dp))
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 SubcomposeAsyncImage(
@@ -1160,14 +1167,14 @@ private fun MediumHorizontalSongCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(7.dp))
 
         Text(
             text = cleanedTitle,
             style = TextStyle(
-                fontSize = 12.5.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 13.5.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
                 platformStyle = PlatformTextStyle(includeFontPadding = true)
             ),
             color = if (isCurrentSong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -1183,8 +1190,8 @@ private fun MediumHorizontalSongCard(
         Text(
             text = artistName,
             style = TextStyle(
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
                 fontWeight = FontWeight.Normal,
                 platformStyle = PlatformTextStyle(includeFontPadding = true)
             ),
@@ -1193,7 +1200,7 @@ private fun MediumHorizontalSongCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 2.dp)
+                .padding(start = 2.dp, end = 2.dp, bottom = 2.dp)
         )
     }
 }
@@ -1309,7 +1316,6 @@ private fun TopSingerAvatarItem(
     Column(
         modifier = modifier
             .width(80.dp)
-            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1321,7 +1327,9 @@ private fun TopSingerAvatarItem(
                 0.8.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
             ),
-            modifier = Modifier.size(72.dp)
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
         ) {
             if (representativeSong?.albumArtUri != null) {
                 SubcomposeAsyncImage(
@@ -1352,9 +1360,9 @@ private fun TopSingerAvatarItem(
         Text(
             text = singerName,
             style = TextStyle(
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
                 platformStyle = PlatformTextStyle(includeFontPadding = true)
             ),
             color = MaterialTheme.colorScheme.onSurface,
@@ -1368,13 +1376,14 @@ private fun TopSingerAvatarItem(
         Text(
             text = "${songs.size} songs",
             style = TextStyle(
-                fontSize = 10.5.sp,
-                lineHeight = 14.sp,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
                 platformStyle = PlatformTextStyle(includeFontPadding = true)
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(bottom = 2.dp)
         )
     }
 }
@@ -1410,7 +1419,7 @@ private fun HomeSkeletonLoading(modifier: Modifier = Modifier) {
     ) {
         // Category chips placeholder
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             repeat(5) {
@@ -1418,7 +1427,7 @@ private fun HomeSkeletonLoading(modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .width(74.dp)
                         .height(32.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(CircleShape)
                         .background(shimmerBrush)
                 )
             }

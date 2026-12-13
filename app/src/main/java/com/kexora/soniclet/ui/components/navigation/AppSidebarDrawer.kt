@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -87,6 +88,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -298,7 +300,9 @@ fun AppSidebarDrawer(
                             SonicletLogoBadge(
                                 badgeSize = 40.dp,
                                 logoSize = 24.dp,
-                                showBorder = true
+                                badgeColor = MaterialTheme.colorScheme.primary,
+                                tintColor = MaterialTheme.colorScheme.onPrimary,
+                                showBorder = false
                             )
 
                             Column {
@@ -493,7 +497,7 @@ fun AppSidebarDrawer(
                 )
 
                 val primaryAccent = MaterialTheme.colorScheme.primary
-                val neutralIcon = MaterialTheme.colorScheme.onSurfaceVariant
+                val neutralIcon = primaryAccent
 
                 val libraryAndTools = listOf(
                     DrawerItem(
@@ -812,11 +816,8 @@ fun AppSidebarDrawer(
                     logoWidth = 64.dp,
                     heartSize = 9.dp
                 )
-                Spacer(
-                    modifier = Modifier
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .height(24.dp)
-                )
+                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.navigationBarsPadding())
             }
         }
     }
@@ -832,6 +833,9 @@ private fun QuickActionPill(
     tag: String,
     onClick: () -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val softAccentBg = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.16f else 0.12f)
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -839,7 +843,7 @@ private fun QuickActionPill(
         Surface(
             onClick = onClick,
             shape = CircleShape,
-            color = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = if (isActive) MaterialTheme.colorScheme.primary else softAccentBg,
             modifier = Modifier
                 .size(44.dp)
                 .testTag(tag)
@@ -848,7 +852,7 @@ private fun QuickActionPill(
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
-                    tint = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    tint = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .size(20.dp)
                         .then(if (iconRotation != 0f) Modifier.rotate(iconRotation) else Modifier)
@@ -873,11 +877,11 @@ private fun SidebarSectionHeader(title: String) {
     Text(
         text = title,
         style = MaterialTheme.typography.labelSmall.copy(
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
             letterSpacing = 1.0.sp
         ),
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
+        color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp)
     )
 }
@@ -894,12 +898,24 @@ private fun PillDrawerItemRow(
     tag: String? = null,
     onClick: () -> Unit
 ) {
-    val actualBadgeColor = badgeColor ?: iconTint
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val accent = MaterialTheme.colorScheme.primary
     val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        accent.copy(alpha = if (isDark) 0.16f else 0.12f)
     } else {
         Color.Transparent
     }
+    val iconCircleColor = if (isSelected) {
+        accent
+    } else {
+        accent.copy(alpha = if (isDark) 0.15f else 0.11f)
+    }
+    val resolvedIconTint = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        accent
+    }
+    val pillAccent = badgeColor ?: accent
 
     Row(
         modifier = Modifier
@@ -908,17 +924,25 @@ private fun PillDrawerItemRow(
             .background(containerColor)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = if (isSelected) MaterialTheme.colorScheme.primary else iconTint,
-            modifier = Modifier.size(22.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(iconCircleColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = resolvedIconTint,
+                modifier = Modifier.size(19.dp)
+            )
+        }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -927,7 +951,7 @@ private fun PillDrawerItemRow(
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     fontSize = 14.sp
                 ),
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -948,7 +972,7 @@ private fun PillDrawerItemRow(
         if (badge != null) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
+                color = pillAccent.copy(alpha = 0.14f),
                 modifier = Modifier.padding(start = 8.dp)
             ) {
                 Text(
@@ -957,7 +981,7 @@ private fun PillDrawerItemRow(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = pillAccent,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
                     maxLines = 1
                 )

@@ -642,7 +642,7 @@ fun PlayerQueueLyricsSheet(
                                     .width(36.dp)
                                     .height(4.dp)
                                     .clip(CircleShape)
-                                    .background(onSurfaceVariant.copy(alpha = 0.30f))
+                                    .background(outlineVariant)
                             )
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -669,39 +669,45 @@ fun PlayerQueueLyricsSheet(
                                     )
                                 }
 
-                                // Centered CircleShape Segmented Pill Switcher (UP NEXT | LYRICS)
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(0.6.dp, outlineVariant)
+                                // Two Independent Floating CircleShape Pills (UP NEXT & LYRICS)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(3.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        val tabs = listOf("UP NEXT", "LYRICS")
-                                        tabs.forEachIndexed { index, title ->
-                                            val isSelected = selectedTab == index
+                                    val tabs = listOf("UP NEXT", "LYRICS")
+                                    tabs.forEachIndexed { index, title ->
+                                        val isSelected = selectedTab == index
+                                        Surface(
+                                            onClick = { onSelectTab(index) },
+                                            shape = CircleShape,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                            },
+                                            contentColor = if (isSelected) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                onSurface
+                                            },
+                                            shadowElevation = if (isSelected) 2.dp else 0.dp,
+                                            modifier = Modifier
+                                                .height(34.dp)
+                                                .testTag(if (index == 0) "sheet_tab_up_next" else "sheet_tab_lyrics")
+                                        ) {
                                             Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (isSelected) MaterialTheme.colorScheme.primary
-                                                        else Color.Transparent
-                                                    )
-                                                    .clickable { onSelectTab(index) }
-                                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                                contentAlignment = Alignment.Center
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 18.dp)
                                             ) {
                                                 Text(
                                                     text = title,
                                                     style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                        fontSize = 11.5.sp,
-                                                        letterSpacing = 0.7.sp
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                        fontSize = 12.sp,
+                                                        letterSpacing = 0.6.sp
                                                     ),
-                                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else onSurfaceVariant
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }
@@ -732,7 +738,7 @@ fun PlayerQueueLyricsSheet(
                         HorizontalDivider(
                             modifier = Modifier.fillMaxWidth(),
                             thickness = 0.5.dp,
-                            color = Color.White.copy(alpha = 0.10f)
+                            color = outlineVariant
                         )
 
                         Box(

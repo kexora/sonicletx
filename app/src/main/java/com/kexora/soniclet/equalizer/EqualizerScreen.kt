@@ -1,15 +1,28 @@
 package com.kexora.soniclet.equalizer
 
 import android.widget.Toast
-import androidx.compose.animation.*
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -17,47 +30,107 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SpatialAudio
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.SurroundSound
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kexora.soniclet.player.CustomEqPreset
-import com.kexora.soniclet.settings.*
+import com.kexora.soniclet.settings.EdgeHairlineDivider
+import com.kexora.soniclet.settings.EdgeInfoBanner
+import com.kexora.soniclet.settings.EdgeSectionHeader
+import com.kexora.soniclet.settings.EdgeSettingsBottomSpacer
 import com.kexora.soniclet.ui.components.common.SonicletSlimSlider
 import com.kexora.soniclet.ui.components.common.SonicletSlimSwitch
+import com.kexora.soniclet.ui.components.common.VerticalSlider
 
 private val REVERB_PRESETS_DATA = listOf(
     0.toShort() to "None",
     1.toShort() to "Small Room",
     2.toShort() to "Medium Room",
     3.toShort() to "Large Room",
-    4.toShort() to "Medium Hall",
+    4.toShort() to "Hall",
     5.toShort() to "Large Hall",
     6.toShort() to "Plate"
 )
 
 private val BASS_VIBRATION_MODES = listOf("DJ Club Bass", "Beat Drop Subwoofer", "Extreme Rave")
 private val DOLBY_PROFILES = listOf("Dolby Atmos Dynamic", "Cinema Surround", "Music Studio", "Night Clarity")
+private val DEFAULT_COMPACT_BAND_LABELS = listOf("31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K")
+
+private fun formatCompactEqFrequency(raw: String?, index: Int): String {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty()) {
+        return DEFAULT_COMPACT_BAND_LABELS.getOrElse(index) { "${index + 1}" }
+    }
+    val lower = trimmed.lowercase()
+    return when {
+        lower.endsWith("khz") -> {
+            val num = lower.removeSuffix("khz").trim()
+            val clean = if (num.endsWith(".0")) num.removeSuffix(".0") else num
+            "${clean}K"
+        }
+        lower.endsWith("hz") -> {
+            val numStr = lower.removeSuffix("hz").trim()
+            val hz = numStr.toDoubleOrNull()
+            if (hz != null && hz >= 1000.0) {
+                val khz = hz / 1000.0
+                if (khz % 1.0 == 0.0) "${khz.toInt()}K" else String.format("%.1fK", khz)
+            } else {
+                numStr
+            }
+        }
+        else -> trimmed.replace(" ", "").uppercase()
+    }
+}
 
 /**
  * Box-free, edge-to-edge Studio Equalizer & Sound FX Screen.
- * Preserves 100% of DSP, EQ curve visualizer, vertical studio faders, bass haptics, 8D, Dolby, reverb, and loudness controls.
+ * Preserves 100% of DSP, EQ curve visualizer, slim vertical faders, bass haptics, 8D, Dolby, reverb, and loudness controls.
  */
 @Composable
 fun EqualizerSettingsSubPage(
@@ -150,56 +223,65 @@ fun EqualizerSettingsSubPage(
             .verticalScroll(scrollState)
     ) {
         // ==========================================
-        // BORDERLESS STUDIO SOUND ENGINE STATUS STRIP
+        // COMPACT BORDERLESS STATUS STRIP
         // ==========================================
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Equalizer,
                     contentDescription = null,
-                    tint = if (activeEffectsCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(26.dp)
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
                 )
                 Column {
                     Text(
                         text = "Studio Sound Engine",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
+                            fontSize = 16.5.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(1.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (activeEffectsCount > 0) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                )
-                        )
+                        if (activeEffectsCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
                         Text(
-                            text = if (activeEffectsCount > 0) "$activeEffectsCount Processors Active" else "Direct Audio / Bypass",
+                            text = when (activeEffectsCount) {
+                                0 -> "No effects active"
+                                1 -> "1 effect active"
+                                else -> "$activeEffectsCount effects active"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 fontSize = 12.sp
                             ),
-                            color = if (activeEffectsCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -226,11 +308,15 @@ fun EqualizerSettingsSubPage(
                     }
                     Toast.makeText(context, "Reset all audio effects to Flat", Toast.LENGTH_SHORT).show()
                 },
+                modifier = Modifier
+                    .height(34.dp)
+                    .testTag("equalizer_reset_all_button"),
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
@@ -244,9 +330,11 @@ fun EqualizerSettingsSubPage(
                         text = "Reset",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp
+                            fontSize = 12.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -266,41 +354,47 @@ fun EqualizerSettingsSubPage(
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onToggleEq(!isEqEnabled)
                 }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = null,
                     tint = if (isEqEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
                 Column {
                     Text(
                         text = "Equalizer DSP",
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (isEqEnabled) "Active • $selectedEqPresetName" else "Off • Pure unmodified signal",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                        color = if (isEqEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = if (isEqEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (isEqEnabled) {
                     Surface(
@@ -308,18 +402,27 @@ fun EqualizerSettingsSubPage(
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onResetEqualizer()
                         },
+                        modifier = Modifier
+                            .height(28.dp)
+                            .testTag("equalizer_flat_button"),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                     ) {
-                        Text(
-                            text = "Flat",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Flat",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 
@@ -328,20 +431,21 @@ fun EqualizerSettingsSubPage(
                     onCheckedChange = { isChecked ->
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onToggleEq(isChecked)
-                    }
+                    },
+                    modifier = Modifier.testTag("equalizer_master_switch")
                 )
             }
         }
 
-        // Built-In Profiles Edge-to-Edge LazyRow
+        // Built-In Profiles Edge-to-Edge Borderless LazyRow
         Text(
-            text = "Built-in Sound Profiles",
-            style = MaterialTheme.typography.labelMedium.copy(
+            text = "Sound Profiles",
+            style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
         )
 
         LazyRow(
@@ -371,62 +475,53 @@ fun EqualizerSettingsSubPage(
                             preset.virtualizer
                         )
                     },
+                    modifier = Modifier.height(34.dp),
                     shape = CircleShape,
                     color = when {
                         isSelected -> MaterialTheme.colorScheme.primary
-                        isSignaturePreset -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f)
+                        isSignaturePreset -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                         else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    border = BorderStroke(
-                        width = if (isSelected || isSignaturePreset) 1.dp else 0.6.dp,
-                        color = when {
-                            isSelected -> MaterialTheme.colorScheme.primary
-                            isSignaturePreset -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-                            else -> MaterialTheme.colorScheme.outlineVariant
-                        }
-                    )
+                    }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         if (isSignaturePreset) {
                             Icon(
-                                Icons.Rounded.AutoAwesome,
+                                imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = null,
-                                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.tertiary,
+                                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(13.dp)
                             )
                         }
                         Text(
                             text = preset.name,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isSelected || isSignaturePreset) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp
+                                fontWeight = if (isSelected || isSignaturePreset) FontWeight.SemiBold else FontWeight.Medium,
+                                fontSize = 12.5.sp
                             ),
-                            color = when {
-                                isSelected -> MaterialTheme.colorScheme.onPrimary
-                                isSignaturePreset -> MaterialTheme.colorScheme.onSurface
-                                else -> MaterialTheme.colorScheme.onSurface
-                            }
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
         }
 
-        // Custom Profiles Row
+        // Custom Profiles Header & Edge-to-Edge LazyRow
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "Custom Profiles",
-                style = MaterialTheme.typography.labelMedium.copy(
+                style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp
                 ),
@@ -434,16 +529,19 @@ fun EqualizerSettingsSubPage(
             )
             Surface(
                 onClick = { showSavePresetDialog = true },
+                modifier = Modifier
+                    .height(28.dp)
+                    .testTag("equalizer_save_preset_button"),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        Icons.Rounded.Add,
+                        imageVector = Icons.Rounded.Add,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(14.dp)
@@ -451,10 +549,12 @@ fun EqualizerSettingsSubPage(
                     Text(
                         text = "Save Current",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.5.sp
                         ),
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -466,7 +566,8 @@ fun EqualizerSettingsSubPage(
                     .fillMaxWidth()
                     .padding(bottom = 6.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 items(customEqPresets) { customPreset ->
                     val isSelected = isEqEnabled && selectedEqPresetName.equals(customPreset.name, ignoreCase = true)
@@ -483,33 +584,37 @@ fun EqualizerSettingsSubPage(
                                 customPreset.virtualizer
                             )
                         },
+                        modifier = Modifier.height(34.dp),
                         shape = CircleShape,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(
-                            0.8.dp,
-                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                        )
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                            modifier = Modifier.padding(start = 13.dp, end = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = customPreset.name,
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontSize = 12.5.sp
                                 ),
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
                             )
                             IconButton(
                                 onClick = { onDeleteCustomPreset(customPreset.name) },
                                 modifier = Modifier.size(22.dp)
                             ) {
                                 Icon(
-                                    Icons.Rounded.Close,
+                                    imageVector = Icons.Rounded.Close,
                                     contentDescription = "Delete Preset",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    tint = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     modifier = Modifier.size(13.dp)
                                 )
                             }
@@ -524,58 +629,62 @@ fun EqualizerSettingsSubPage(
             levels = eqBandLevels,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(108.dp)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .height(92.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         )
 
-        // Vertical Studio Faders with generous edge padding
-        Row(
+        // Sleek Compact Vertical EQ Band Sliders (Adaptive evenly spaced or edge-to-edge scrollable)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(vertical = 6.dp)
         ) {
-            eqBandLevels.forEachIndexed { index, level ->
-                val freq = eqBandFrequencies.getOrElse(index) { "${index + 1}" }
-                Column(
-                    modifier = Modifier.width(56.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+            val bandCount = eqBandLevels.size.coerceAtLeast(1)
+            val usableWidth = maxWidth - 32.dp
+            val fitsWithoutScroll = (usableWidth / bandCount) >= 48.dp
+
+            if (fitsWithoutScroll) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (level > 0) "+${level / 100}" else "${level / 100}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        color = if (level != 0 && isEqEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    StudioFader(
-                        value = level.toFloat(),
-                        onValueChange = { newLevel ->
-                            if (!isEqEnabled) {
-                                onToggleEq(true)
-                            }
-                            onSetEqualizerBandLevel(index, newLevel.toInt())
-                        },
-                        valueRange = -1500f..1500f,
-                        modifier = Modifier
-                            .height(170.dp)
-                            .fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = freq,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    eqBandLevels.forEachIndexed { index, level ->
+                        EqBandFaderColumn(
+                            level = level,
+                            freqLabel = formatCompactEqFrequency(eqBandFrequencies.getOrNull(index), index),
+                            isEqEnabled = isEqEnabled,
+                            onLevelChange = { newLevel ->
+                                if (!isEqEnabled) onToggleEq(true)
+                                onSetEqualizerBandLevel(index, newLevel)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    eqBandLevels.forEachIndexed { index, level ->
+                        EqBandFaderColumn(
+                            level = level,
+                            freqLabel = formatCompactEqFrequency(eqBandFrequencies.getOrNull(index), index),
+                            isEqEnabled = isEqEnabled,
+                            onLevelChange = { newLevel ->
+                                if (!isEqEnabled) onToggleEq(true)
+                                onSetEqualizerBandLevel(index, newLevel)
+                            },
+                            modifier = Modifier.width(46.dp)
+                        )
+                    }
                 }
             }
         }
@@ -602,7 +711,7 @@ fun EqualizerSettingsSubPage(
             }
         )
 
-        EdgeHairlineDivider()
+        EdgeHairlineDivider(startIndent = 16.dp, endIndent = 16.dp)
 
         SmartSliderRow(
             title = "Treble Brightness & Air",
@@ -611,7 +720,7 @@ fun EqualizerSettingsSubPage(
             enabled = isEqEnabled,
             value = trebleBoostLevel.toFloat(),
             valueRange = 0f..1000f,
-            displayValue = "${(trebleBoostLevel / 10)}%",
+            displayValue = "${trebleBoostLevel / 10}%",
             onToggle = { isChecked ->
                 if (isChecked && !isEqEnabled) onToggleEq(true)
                 onSetTrebleBoostLevel(if (isChecked) 500 else 0)
@@ -621,6 +730,8 @@ fun EqualizerSettingsSubPage(
                 onSetTrebleBoostLevel(it.toInt())
             }
         )
+
+        EdgeHairlineDivider(startIndent = 16.dp, endIndent = 16.dp)
 
         // ==========================================
         // SECTION 2: POWER & LOW-END
@@ -634,7 +745,7 @@ fun EqualizerSettingsSubPage(
             enabled = isBassBoostEnabled,
             value = bassBoostLevel.toFloat(),
             valueRange = 0f..1000f,
-            displayValue = "${(bassBoostLevel / 10)}%",
+            displayValue = "${bassBoostLevel / 10}%",
             onToggle = { isChecked ->
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onToggleBassBoost(isChecked)
@@ -650,7 +761,7 @@ fun EqualizerSettingsSubPage(
             }
         )
 
-        EdgeHairlineDivider()
+        EdgeHairlineDivider(startIndent = 16.dp, endIndent = 16.dp)
 
         SmartSliderRow(
             title = "DJ Bass Vibration",
@@ -690,7 +801,10 @@ fun EqualizerSettingsSubPage(
                 ) {
                     Text(
                         text = "Vibration Rhythm Style",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontSize = 12.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
@@ -699,24 +813,30 @@ fun EqualizerSettingsSubPage(
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onTestBassVibration()
                         },
+                        modifier = Modifier.height(28.dp),
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                Icons.Rounded.Vibration,
+                                imageVector = Icons.Rounded.Vibration,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                "Test Kick",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary
+                                text = "Test Kick",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -734,24 +854,32 @@ fun EqualizerSettingsSubPage(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSetBassVibrationMode(mode)
                             },
+                            modifier = Modifier.height(32.dp),
                             shape = CircleShape,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = if (isSelected) null else BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant)
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
-                            Text(
-                                text = mode,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 12.sp
-                                ),
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 13.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontSize = 12.sp
+                                    ),
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+
+        EdgeHairlineDivider(startIndent = 16.dp, endIndent = 16.dp)
 
         // ==========================================
         // SECTION 3: SPATIAL & SOUNDSTAGE
@@ -765,7 +893,7 @@ fun EqualizerSettingsSubPage(
             enabled = isVirtualizerEnabled,
             value = virtualizerLevel.toFloat(),
             valueRange = 0f..1000f,
-            displayValue = "${(virtualizerLevel / 10)}%",
+            displayValue = "${virtualizerLevel / 10}%",
             onToggle = { isChecked ->
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onToggleVirtualizer(isChecked)
@@ -781,40 +909,43 @@ fun EqualizerSettingsSubPage(
             }
         )
 
-        EdgeHairlineDivider()
-
-        // 8D Audio Rotation & Dolby Spatializer Sleek Pill Toggles
+        // Borderless Segmented Pill Pair for 8D Audio & Dolby Spatial (Zero Truncation)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            QuickTogglePill(
-                modifier = Modifier.weight(1f),
-                label = "8D Audio Rotation",
-                subtitle = "Binaural Motion",
+            EqualizerSegmentPill(
+                label = "8D Audio",
                 icon = Icons.Rounded.Headphones,
                 isActive = is8dAudioEnabled,
-                onToggle = { isChecked ->
+                onClick = {
+                    val next = !is8dAudioEnabled
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onToggle8dAudio(isChecked)
-                    if (isChecked) {
-                        Toast.makeText(context, "Best experienced with headphones 🎧", Toast.LENGTH_SHORT).show()
+                    onToggle8dAudio(next)
+                    if (next) {
+                        Toast.makeText(context, "Best experienced with headphones", Toast.LENGTH_SHORT).show()
                     }
-                }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("equalizer_8d_pill")
             )
 
-            QuickTogglePill(
-                modifier = Modifier.weight(1f),
-                label = "Dolby Surround",
-                subtitle = "Cinema Dynamics",
-                icon = Icons.Rounded.TheaterComedy,
+            EqualizerSegmentPill(
+                label = "Dolby Spatial",
+                icon = Icons.Rounded.SpatialAudio,
                 isActive = isDolbyEnabled,
-                onToggle = { isChecked ->
+                onClick = {
+                    val next = !isDolbyEnabled
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onToggleDolby(isChecked)
-                }
+                    onToggleDolby(next)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("equalizer_dolby_pill")
             )
         }
 
@@ -831,7 +962,10 @@ fun EqualizerSettingsSubPage(
             ) {
                 Text(
                     text = "Dolby Audio Profile",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontSize = 12.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
@@ -848,28 +982,34 @@ fun EqualizerSettingsSubPage(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedDolbyProfile = profile
                             },
+                            modifier = Modifier.height(32.dp),
                             shape = CircleShape,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = if (isSelected) null else BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant)
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
                         ) {
-                            Text(
-                                text = profile,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 12.sp
-                                ),
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 13.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = profile,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontSize = 12.sp
+                                    ),
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        EdgeHairlineDivider()
+        EdgeHairlineDivider(startIndent = 16.dp, endIndent = 16.dp)
 
-        // Environmental Reverb
+        // Acoustic Reverb Row + Edge-to-Edge Borderless Chip LazyRow
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -881,34 +1021,40 @@ fun EqualizerSettingsSubPage(
                         onSetReverbPreset(2.toShort())
                     }
                 }
-                .padding(horizontal = 16.dp, vertical = 11.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Waves,
                     contentDescription = null,
                     tint = if (isReverbEnabled && reverbPreset > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
                 Column {
                     Text(
-                        text = "Environmental Reverb",
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp
+                        text = "Acoustic Reverb",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Acoustic room & hall ambience simulator",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Room & hall ambience simulator",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -921,19 +1067,24 @@ fun EqualizerSettingsSubPage(
                     if (isChecked && reverbPreset == 0.toShort()) {
                         onSetReverbPreset(2.toShort())
                     }
-                }
+                },
+                modifier = Modifier.testTag("equalizer_reverb_switch")
             )
         }
 
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 10.dp),
+                .padding(top = 2.dp, bottom = 10.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(REVERB_PRESETS_DATA) { (presetId, presetName) ->
-                val isSelected = isReverbEnabled && (reverbPreset == presetId)
+                val isSelected = if (presetId == 0.toShort()) {
+                    !isReverbEnabled || reverbPreset == 0.toShort()
+                } else {
+                    isReverbEnabled && reverbPreset == presetId
+                }
                 Surface(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -945,22 +1096,30 @@ fun EqualizerSettingsSubPage(
                             onSetReverbPreset(presetId)
                         }
                     },
+                    modifier = Modifier.height(32.dp),
                     shape = CircleShape,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = if (isSelected) null else BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant)
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
-                    Text(
-                        text = presetName,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 12.sp
-                        ),
-                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                    )
+                    Box(
+                        modifier = Modifier.padding(horizontal = 13.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = presetName,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontSize = 12.sp
+                            ),
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
+
+        EdgeHairlineDivider(startIndent = 16.dp, endIndent = 16.dp)
 
         // ==========================================
         // SECTION 4: MASTER LOUDNESS & HI-RES ENGINE
@@ -974,37 +1133,40 @@ fun EqualizerSettingsSubPage(
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onToggleLossless(!isLosslessEnabled)
                 }
-                .padding(horizontal = 16.dp, vertical = 11.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 12.dp)
+                    .padding(end = 8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Verified,
                     contentDescription = null,
                     tint = if (isLosslessEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
                 Column {
                     Text(
                         text = "Lossless Hi-Res Audio Engine",
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = if (isLosslessEnabled) "32-Bit Float Master • Zero dithering or compression" else "Standard playback format",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                        color = if (isLosslessEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        text = if (isLosslessEnabled) "32-Bit Float Master • Zero compression" else "Standard playback format",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = if (isLosslessEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1014,20 +1176,21 @@ fun EqualizerSettingsSubPage(
                 onCheckedChange = { isChecked ->
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onToggleLossless(isChecked)
-                }
+                },
+                modifier = Modifier.testTag("equalizer_lossless_switch")
             )
         }
 
-        EdgeHairlineDivider()
+        EdgeHairlineDivider(startIndent = 16.dp, endIndent = 16.dp)
 
         SmartSliderRow(
-            title = "DSP Loudness Booster",
-            subtitle = "Hardware gain boost past 100% (Up to 300%)",
-            icon = Icons.Rounded.VolumeUp,
+            title = "Volume Booster",
+            subtitle = "Extra loudness gain up to 300%",
+            icon = Icons.Rounded.Hearing,
             enabled = isVolumeBoostEnabled && volumeBoostLevel > 100,
             value = volumeBoostLevel.toFloat(),
             valueRange = 100f..300f,
-            displayValue = "${volumeBoostLevel}%",
+            displayValue = "$volumeBoostLevel%",
             onToggle = { isChecked ->
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onToggleVolumeBoost(isChecked)
@@ -1062,7 +1225,7 @@ fun EqualizerSettingsSubPage(
             onDismissRequest = { showSavePresetDialog = false },
             icon = {
                 Icon(
-                    Icons.Rounded.BookmarkAdd,
+                    imageVector = Icons.Rounded.BookmarkAdd,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp)
@@ -1124,55 +1287,110 @@ fun EqualizerSettingsSubPage(
 }
 
 @Composable
-private fun QuickTogglePill(
+private fun EqBandFaderColumn(
+    level: Int,
+    freqLabel: String,
+    isEqEnabled: Boolean,
+    onLevelChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dbValue = level / 100
+    val dbText = if (dbValue > 0) "+$dbValue" else "$dbValue"
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = dbText,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.5.sp
+            ),
+            color = if (dbValue != 0 && isEqEnabled) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+
+        VerticalSlider(
+            value = level.toFloat(),
+            onValueChange = { newVal -> onLevelChange(newVal.toInt()) },
+            valueRange = -1500f..1500f,
+            centerOrigin = true,
+            snapZeroThreshold = 90f,
+            modifier = Modifier
+                .height(164.dp)
+                .fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = freqLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = 10.5.sp
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun EqualizerSegmentPill(
     label: String,
-    subtitle: String,
     icon: ImageVector,
     isActive: Boolean,
-    onToggle: (Boolean) -> Unit,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        onClick = { onToggle(!isActive) },
+        onClick = onClick,
+        modifier = modifier.height(38.dp),
         shape = CircleShape,
-        color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(
-            0.8.dp,
-            if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
-        ),
-        modifier = modifier
+        color = if (isActive) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        contentColor = if (isActive) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+                tint = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(16.dp)
             )
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.5.sp
-                    ),
-                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (isActive) "Active" else subtitle,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                    color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                ),
+                color = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1192,8 +1410,8 @@ private fun SmartSliderRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1202,49 +1420,54 @@ private fun SmartSliderRow(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 10.dp)
+                    .padding(end = 8.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.size(22.dp)
+                    tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
                 Column {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp
                         ),
-                        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(1.dp))
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             lineHeight = 16.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = if (enabled) displayValue else "Off",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.5.sp
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
                     ),
-                    color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 SonicletSlimSwitch(
                     checked = enabled,
@@ -1264,14 +1487,14 @@ private fun SmartSliderRow(
                 valueRange = valueRange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 36.dp)
+                    .padding(start = 32.dp)
             )
         }
     }
 }
 
 // -------------------------------------------------------------
-// PREMIUM STUDIO MIXING COMPONENTS
+// STUDIO MIXING COMPONENTS
 // -------------------------------------------------------------
 
 @Composable
@@ -1295,7 +1518,7 @@ fun EqCurveVisualizer(levels: List<Int>, modifier: Modifier = Modifier) {
             start = Offset(0f, zeroY),
             end = Offset(width, zeroY),
             strokeWidth = 2f,
-            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
         )
 
         val stepX = width / (levels.size.coerceAtLeast(2) - 1).toFloat()
@@ -1322,12 +1545,12 @@ fun EqCurveVisualizer(levels: List<Int>, modifier: Modifier = Modifier) {
         drawPath(
             path = path,
             color = primaryColor.copy(alpha = 0.14f),
-            style = Stroke(width = 24f, cap = StrokeCap.Round)
+            style = Stroke(width = 22f, cap = StrokeCap.Round)
         )
         drawPath(
             path = path,
             color = primaryColor.copy(alpha = 0.34f),
-            style = Stroke(width = 10f, cap = StrokeCap.Round)
+            style = Stroke(width = 9f, cap = StrokeCap.Round)
         )
         drawPath(
             path = path,
@@ -1357,94 +1580,14 @@ fun StudioFader(
     valueRange: ClosedFloatingPointRange<Float>,
     modifier: Modifier = Modifier
 ) {
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
-    val thumbColor = MaterialTheme.colorScheme.onSurface
-
-    var dragStartY by remember { mutableStateOf(0f) }
-    var startValue by remember { mutableStateOf(0f) }
-
-    Box(
+    VerticalSlider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        centerOrigin = valueRange.start < 0f && valueRange.endInclusive > 0f,
+        snapZeroThreshold = 90f,
         modifier = modifier
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val normalized = 1f - (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
-                    val newValue = valueRange.start + normalized * (valueRange.endInclusive - valueRange.start)
-                    val finalValue = if (kotlin.math.abs(newValue) < 120f) 0f else newValue
-                    onValueChange(finalValue)
-                }
-            }
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        dragStartY = offset.y
-                        startValue = value
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        val deltaY = change.position.y - dragStartY
-                        val valuePerPixel = (valueRange.endInclusive - valueRange.start) / size.height.toFloat()
-                        val newValue = startValue - (deltaY * valuePerPixel)
-                        val clampedValue = newValue.coerceIn(valueRange)
-                        val finalValue = if (kotlin.math.abs(clampedValue) < 80f) 0f else clampedValue
-                        onValueChange(finalValue)
-                    }
-                )
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            drawLine(
-                color = trackColor,
-                start = Offset(w / 2f, 10f),
-                end = Offset(w / 2f, h - 10f),
-                strokeWidth = 6f,
-                cap = StrokeCap.Round
-            )
-
-            drawLine(
-                color = trackColor,
-                start = Offset(w / 2f - 14f, h / 2f),
-                end = Offset(w / 2f + 14f, h / 2f),
-                strokeWidth = 2.5f,
-                cap = StrokeCap.Round
-            )
-
-            val range = valueRange.endInclusive - valueRange.start
-            val normalized = (value - valueRange.start) / range
-            val thumbY = (h - 20f) - (normalized * (h - 20f)) + 10f
-
-            val zeroY = h / 2f
-            if (value != 0f) {
-                drawLine(
-                    color = primaryColor.copy(alpha = 0.85f),
-                    start = Offset(w / 2f, zeroY),
-                    end = Offset(w / 2f, thumbY),
-                    strokeWidth = 6f,
-                    cap = StrokeCap.Round
-                )
-            }
-
-            val thumbWidth = 40f
-            val thumbHeight = 16f
-            drawRoundRect(
-                color = thumbColor,
-                topLeft = Offset(w / 2f - thumbWidth / 2f, thumbY - thumbHeight / 2f),
-                size = androidx.compose.ui.geometry.Size(thumbWidth, thumbHeight),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
-            )
-            drawLine(
-                color = if (value != 0f) primaryColor else Color.Gray,
-                start = Offset(w / 2f - thumbWidth / 2.5f, thumbY),
-                end = Offset(w / 2f + thumbWidth / 2.5f, thumbY),
-                strokeWidth = 3.5f,
-                cap = StrokeCap.Round
-            )
-        }
-    }
+    )
 }
 
 // -------------------------------------------------------------

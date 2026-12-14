@@ -233,15 +233,19 @@ fun SongItemRow(
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (song.albumArtUri != null) {
-                        SubcomposeAsyncImage(
+                    val artUri = song.albumArtUri
+                    if (artUri != null) {
+                        var hasLoaded by remember(song.id, artUri) { mutableStateOf(false) }
+                        if (!hasLoaded) {
+                            FallbackAlbumArt(title = displayTitle)
+                        }
+                        AsyncImage(
                             model = imageRequest,
                             contentDescription = "Album art for $displayTitle",
                             modifier = Modifier.size(44.dp),
                             contentScale = ContentScale.Crop,
-                            error = {
-                                FallbackAlbumArt(title = displayTitle)
-                            }
+                            onSuccess = { hasLoaded = true },
+                            onError = { hasLoaded = false }
                         )
                     } else {
                         FallbackAlbumArt(title = displayTitle)

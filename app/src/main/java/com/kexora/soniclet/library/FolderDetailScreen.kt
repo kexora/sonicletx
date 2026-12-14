@@ -1,443 +1,521 @@
 package com.kexora.soniclet.library
 
 import android.widget.Toast
-import androidx.compose.animation.*
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kexora.soniclet.LocalPlayerBottomPadding
-import com.kexora.soniclet.database.FolderInfo
 import com.kexora.soniclet.database.Song
 import com.kexora.soniclet.player.MusicUiState
 import com.kexora.soniclet.player.MusicViewModel
 import com.kexora.soniclet.ui.components.common.DropContext
 import com.kexora.soniclet.ui.components.common.DropContextItem
+import com.kexora.soniclet.ui.components.common.MadeInIndiaFooter
 import com.kexora.soniclet.ui.components.common.SongItemRow
 import com.kexora.soniclet.ui.components.common.scrollFade
 import com.kexora.soniclet.utils.fuzzyMatch
+import java.util.Locale
+
+enum class FolderTrackSort {
+    TITLE_ASC, ARTIST, DURATION, RECENTLY_ADDED
+}
 
 @Composable
 fun FolderSongsDetailView(
-    folder: FolderInfo,
-    songs: List<Song>,
-    allDiscoveredFolders: List<FolderInfo>,
+    bucket: RealFolderBucket,
     searchQuery: String,
     viewModel: MusicViewModel?,
     onBack: () -> Unit,
-    onNavigateToFolder: (String) -> Unit,
-    onPlaySong: (Song) -> Unit,
-    onPlayFolder: () -> Unit,
+    onPlaySong: (Song, List<Song>) -> Unit,
+    onPlayAll: (List<Song>) -> Unit,
+    onShufflePlay: (List<Song>) -> Unit,
+    onAddAllToQueue: () -> Unit,
+    onHideFolder: () -> Unit,
+    onShowInfo: () -> Unit,
     onExcludeSong: (Long) -> Unit,
     onInsertNext: (Song) -> Unit,
-    onAddToQueue: (Song) -> Unit,
-    onRenameFolder: () -> Unit,
-    onDeleteFolder: () -> Unit,
-    onNewSubfolder: () -> Unit,
-    onShowProperties: () -> Unit,
-    onTransferSongs: (List<Song>, Boolean) -> Unit
+    onAddToQueue: (Song) -> Unit
 ) {
     val context = LocalContext.current
     val uiState = viewModel?.uiState?.collectAsState()?.value ?: remember { MusicUiState() }
     val selectedSongIds = uiState.selectedSongIds
     val isMultiSelectMode = selectedSongIds.isNotEmpty()
-    var localSearch by rememberSaveable { mutableStateOf("") }
+
+    var localSearch by rememberSaveable(bucket.path) { mutableStateOf("") }
+    var trackSort by rememberSaveable(bucket.path) { mutableStateOf(FolderTrackSort.TITLE_ASC) }
+    var showSortMenu by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
 
-    // Breadcrumbs path segments: e.g. /storage/emulated/0/Music/Rock -> [Music, Rock]
-    val pathSegments = remember(folder.path) {
-        val rootPrefix = "/storage/emulated/0/"
-        val clean = if (folder.path.startsWith(rootPrefix)) folder.path.removePrefix(rootPrefix) else folder.path
-        val parts = clean.split("/").filter { it.isNotBlank() }
-        parts.mapIndexed { index, name ->
-            val accumulated = if (folder.path.startsWith(rootPrefix)) {
-                rootPrefix + parts.take(index + 1).joinToString("/")
-            } else {
-                "/" + parts.take(index + 1).joinToString("/")
+    // Never display an empty ghost folder view
+    LaunchedEffect(bucket.songs.isEmpty()) {
+        if (bucket.songs.isEmpty()) {
+            onBack()
+        }
+    }
+
+    // First Back press clears multi-select mode cleanly before exiting folder detail
+    BackHandler(enabled = isMultiSelectMode) {
+        viewModel?.clearSelectedSongs()
+    }
+
+    val activeQuery = if (localSearch.isNotBlank()) localSearch else searchQuery
+
+    val displayedSongs = remember(bucket.songs, activeQuery, trackSort) {
+        val filtered = if (activeQuery.isBlank()) {
+            bucket.songs
+        } else {
+            bucket.songs.filter { song ->
+                song.title.fuzzyMatch(activeQuery) ||
+                    song.artist.fuzzyMatch(activeQuery) ||
+                    song.album.fuzzyMatch(activeQuery)
             }
-            Pair(name, accumulated)
+        }
+
+        when (trackSort) {
+            FolderTrackSort.TITLE_ASC -> filtered.sortedBy { it.title.lowercase(Locale.getDefault()) }
+            FolderTrackSort.ARTIST -> filtered.sortedWith(
+                compareBy<Song> { it.artist.lowercase(Locale.getDefault()) }
+                    .thenBy { it.title.lowercase(Locale.getDefault()) }
+            )
+            FolderTrackSort.DURATION -> filtered.sortedWith(
+                compareByDescending<Song> { it.duration }
+                    .thenBy { it.title.lowercase(Locale.getDefault()) }
+            )
+            FolderTrackSort.RECENTLY_ADDED -> filtered.sortedWith(
+                compareByDescending<Song> { it.dateAdded }
+                    .thenBy { it.title.lowercase(Locale.getDefault()) }
+            )
         }
     }
 
-    // Identify child subfolders if any
-    val subfolders = remember(allDiscoveredFolders, folder.path) {
-        allDiscoveredFolders.filter { other ->
-            other.path != folder.path && other.path.startsWith(folder.path + "/")
-        }
-    }
-
-    val displayedSongs = remember(songs, localSearch, searchQuery) {
-        val q = if (localSearch.isNotBlank()) localSearch else searchQuery
-        if (q.isBlank()) songs
-        else songs.filter {
-            it.title.fuzzyMatch(q) || it.artist.fuzzyMatch(q) || it.album.fuzzyMatch(q)
-        }
-    }
-
-    val totalDurationMs = remember(songs) { songs.sumOf { it.duration } }
+    val trackCountLabel = "${bucket.songs.size} ${if (bucket.songs.size == 1) "track" else "tracks"}"
+    val headerSubtitle = "$trackCountLabel • ${formatFolderDuration(bucket.totalDurationMs)}"
+    val listState = rememberLazyListState()
+    val bottomPadding = LocalPlayerBottomPadding.current + if (isMultiSelectMode) 80.dp else 16.dp
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
     ) {
-        // Modern Top App Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.size(38.dp)
+        // Slim sticky top header (swaps smoothly into selection header during multi-select)
+        if (isMultiSelectMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+                IconButton(
+                    onClick = { viewModel?.clearSelectedSongs() },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("folder_selection_close")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear selection",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
 
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = folder.name,
+                    text = "${selectedSongIds.size} selected",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 4.dp)
                 )
-                val detailTrackLabel = if (songs.size == 1) "1 track" else "${songs.size} tracks"
-                Text(
-                    text = "$detailTrackLabel • ${formatFolderDuration(totalDurationMs)}",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
 
-            // Move / Copy Quick Buttons when multi-selecting
-            if (isMultiSelectMode) {
-                IconButton(
-                    onClick = {
-                        val selectedSongs = songs.filter { selectedSongIds.contains(it.id) }
-                        onTransferSongs(selectedSongs, false)
-                    },
-                    modifier = Modifier.size(38.dp)
+                TextButton(
+                    onClick = { viewModel?.selectAllSongs(displayedSongs.map { it.id }) },
+                    modifier = Modifier.testTag("folder_selection_select_all")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DriveFileMove,
-                        contentDescription = "Move Selected",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                    Text(
+                        text = "Select All",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
-                Spacer(modifier = Modifier.width(2.dp))
-
-                IconButton(
-                    onClick = {
-                        val selectedSongs = songs.filter { selectedSongIds.contains(it.id) }
-                        onTransferSongs(selectedSongs, true)
-                    },
-                    modifier = Modifier.size(38.dp)
+                TextButton(
+                    onClick = { viewModel?.clearSelectedSongs() },
+                    modifier = Modifier.testTag("folder_selection_clear")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
-                        contentDescription = "Copy Selected",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
+                    Text(
+                        text = "Clear",
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-
-                Spacer(modifier = Modifier.width(2.dp))
             }
-
-            // Multi-Select Toggle Button
-            IconButton(
-                onClick = {
-                    if (isMultiSelectMode) {
-                        viewModel?.clearSelectedSongs()
-                    } else {
-                        viewModel?.selectAllSongs(displayedSongs.map { it.id })
-                    }
-                },
-                modifier = Modifier.size(38.dp)
-            ) {
-                Icon(
-                    imageVector = if (isMultiSelectMode) Icons.Rounded.Check else Icons.Rounded.Checklist,
-                    contentDescription = "Select Tracks",
-                    tint = if (isMultiSelectMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(2.dp))
-
-            // Essential Actions Dropdown Menu
-            Box {
-                IconButton(
-                    onClick = { showMoreMenu = true },
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Folder Options",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                DropContext(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
-                    if (isMultiSelectMode) {
-                        DropContextItem(
-                            text = "Move Selected (${selectedSongIds.size})",
-                            icon = Icons.Rounded.DriveFileMove,
-                            index = 0,
-                            onClick = {
-                                val selectedSongs = songs.filter { selectedSongIds.contains(it.id) }
-                                onTransferSongs(selectedSongs, false)
-                                showMoreMenu = false
-                            }
-                        )
-                        DropContextItem(
-                            text = "Copy Selected (${selectedSongIds.size})",
-                            icon = Icons.Rounded.ContentCopy,
-                            index = 1,
-                            onClick = {
-                                val selectedSongs = songs.filter { selectedSongIds.contains(it.id) }
-                                onTransferSongs(selectedSongs, true)
-                                showMoreMenu = false
-                            }
-                        )
-                    }
-                    DropContextItem(text = "Rename Folder", icon = Icons.Rounded.Edit, index = 2, onClick = { onRenameFolder(); showMoreMenu = false })
-                    DropContextItem(text = "New Subfolder", icon = Icons.Rounded.CreateNewFolder, index = 3, onClick = { onNewSubfolder(); showMoreMenu = false })
-                    DropContextItem(text = "Folder Properties", icon = Icons.Rounded.Info, index = 4, onClick = { onShowProperties(); showMoreMenu = false })
-                    DropContextItem(text = "Delete Folder", icon = Icons.Rounded.Delete, iconTint = MaterialTheme.colorScheme.error, index = 5, onClick = { onDeleteFolder(); showMoreMenu = false })
-                }
-            }
-        }
-
-        val bottomPadding = if (isMultiSelectMode && selectedSongIds.isNotEmpty()) {
-            LocalPlayerBottomPadding.current + 72.dp
         } else {
-            LocalPlayerBottomPadding.current + 8.dp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("folder_detail_back")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to folders",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp)
+                ) {
+                    Text(
+                        text = bucket.name,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = headerSubtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { showSortMenu = true },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("folder_detail_sort")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Sort,
+                            contentDescription = "Sort tracks",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    DropContext(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false }
+                    ) {
+                        DropContextItem(
+                            text = "Title (A–Z)",
+                            icon = Icons.AutoMirrored.Rounded.Sort,
+                            isSelected = trackSort == FolderTrackSort.TITLE_ASC,
+                            onClick = {
+                                trackSort = FolderTrackSort.TITLE_ASC
+                                showSortMenu = false
+                            }
+                        )
+                        DropContextItem(
+                            text = "Artist",
+                            icon = Icons.AutoMirrored.Rounded.Sort,
+                            isSelected = trackSort == FolderTrackSort.ARTIST,
+                            onClick = {
+                                trackSort = FolderTrackSort.ARTIST
+                                showSortMenu = false
+                            }
+                        )
+                        DropContextItem(
+                            text = "Duration",
+                            icon = Icons.AutoMirrored.Rounded.Sort,
+                            isSelected = trackSort == FolderTrackSort.DURATION,
+                            onClick = {
+                                trackSort = FolderTrackSort.DURATION
+                                showSortMenu = false
+                            }
+                        )
+                        DropContextItem(
+                            text = "Recently Added",
+                            icon = Icons.AutoMirrored.Rounded.Sort,
+                            isSelected = trackSort == FolderTrackSort.RECENTLY_ADDED,
+                            onClick = {
+                                trackSort = FolderTrackSort.RECENTLY_ADDED
+                                showSortMenu = false
+                            }
+                        )
+                    }
+                }
+
+                Box {
+                    IconButton(
+                        onClick = { showMoreMenu = true },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("folder_detail_more")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "More folder options",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    DropContext(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false }
+                    ) {
+                        DropContextItem(
+                            text = "Add All to Queue",
+                            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            onClick = {
+                                showMoreMenu = false
+                                onAddAllToQueue()
+                            }
+                        )
+                        DropContextItem(
+                            text = "Hide Folder",
+                            icon = Icons.Rounded.VisibilityOff,
+                            onClick = {
+                                showMoreMenu = false
+                                onHideFolder()
+                            }
+                        )
+                        DropContextItem(
+                            text = "Folder Info",
+                            icon = Icons.Rounded.Info,
+                            onClick = {
+                                showMoreMenu = false
+                                onShowInfo()
+                            }
+                        )
+                    }
+                }
+            }
         }
-        val listState = rememberLazyListState()
 
         LazyColumn(
             state = listState,
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .scrollFade(listState),
-            contentPadding = PaddingValues(top = 2.dp, bottom = bottomPadding)
+            contentPadding = PaddingValues(bottom = bottomPadding)
         ) {
-            // Breadcrumb Navigation Row (Scrolls naturally with list, no card borders)
-            if (pathSegments.size > 1) {
-                item(key = "breadcrumbs") {
-                    LazyRow(
+            // Sleek compact Play All / Shuffle Action Strip
+            item(
+                key = "folder_action_strip",
+                contentType = "folder_action_strip"
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = { onPlayAll(displayedSongs) },
+                        enabled = displayedSongs.isNotEmpty(),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            .weight(1f)
+                            .height(38.dp)
+                            .testTag("folder_play_all_button")
                     ) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                                    .clickable(onClick = onBack)
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "Folders",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-
-                        items(pathSegments) { (segmentName, segmentPath) ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(2.dp))
-                                val isLast = segmentPath == folder.path
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (isLast) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
-                                        .clickable { if (!isLast) onNavigateToFolder(segmentPath) }
-                                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = segmentName,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 11.sp
-                                        ),
-                                        color = if (isLast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Sleek Action Buttons Row (Play All & Shuffle - scrolls with content)
-            if (songs.isNotEmpty()) {
-                item(key = "play_actions") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = onPlayFolder,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp),
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Play All",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.5.sp
+                                )
                             )
                         }
+                    }
 
-                        FilledTonalButton(
-                            onClick = {
-                                if (songs.isNotEmpty()) {
-                                    val shuffled = songs.shuffled()
-                                    onPlaySong(shuffled.first())
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp),
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)
+                    Surface(
+                        onClick = { onShufflePlay(displayedSongs) },
+                        enabled = displayedSongs.isNotEmpty(),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .testTag("folder_shuffle_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
                                 contentDescription = null,
-                                modifier = Modifier.size(17.dp)
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Shuffle",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.5.sp
+                                )
                             )
                         }
                     }
                 }
             }
 
-            // Subfolders Row (if any - scrolls with content)
-            if (subfolders.isNotEmpty()) {
-                item(key = "subfolders") {
-                    LazyRow(
+            // Optional slim in-folder filter bar for larger folders (10+ tracks)
+            if (bucket.songs.size >= 10) {
+                item(
+                    key = "folder_search_bar",
+                    contentType = "folder_search_bar"
+                ) {
+                    FolderInlineFilterBar(
+                        query = localSearch,
+                        placeholder = "Filter in ${bucket.name}…",
+                        onQueryChange = { localSearch = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(subfolders, key = { it.path }) { sub ->
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                                    .clickable { onNavigateToFolder(sub.path) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Folder,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(13.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(7.dp))
-                                Text(
-                                    text = sub.name,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                            }
-                        }
-                    }
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
                 }
             }
 
-            // Tracks list or Empty State
             if (displayedSongs.isEmpty()) {
-                item(key = "empty_state") {
-                    EmptyFolderDetailState(
-                        icon = if (localSearch.isNotBlank()) Icons.Rounded.SearchOff else Icons.Rounded.MusicNote,
-                        title = if (localSearch.isNotBlank()) "No Results" else "Folder is Empty",
-                        description = if (localSearch.isNotBlank()) "No tracks match \"$localSearch\"" else "There are no audio files in this directory."
-                    )
+                item(
+                    key = "folder_no_filter_matches",
+                    contentType = "folder_empty_state"
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 32.dp, vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SearchOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "No matching tracks",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "No tracks in ${bucket.name} match \"$activeQuery\".",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             } else {
-                items(displayedSongs, key = { it.id }) { song ->
+                items(
+                    items = displayedSongs,
+                    key = { it.id },
+                    contentType = { "folder_song_row" }
+                ) { song ->
                     val isCurrentPlaying = song.id == uiState.currentSong?.id
                     val isMulti = selectedSongIds.contains(song.id)
                     val isFav = uiState.favoriteSongIds.contains(song.id)
+
                     SongItemRow(
                         song = song,
                         isSelected = isCurrentPlaying,
@@ -448,11 +526,12 @@ fun FolderSongsDetailView(
                         savedPosition = uiState.playbackPositions[song.id] ?: 0L,
                         horizontalPadding = 12.dp,
                         verticalPadding = 3.dp,
+                        highlightQuery = activeQuery,
                         onSongClick = {
                             if (isMultiSelectMode) {
                                 viewModel?.toggleSongSelection(song.id)
                             } else {
-                                onPlaySong(song)
+                                onPlaySong(song, displayedSongs)
                             }
                         },
                         onSongLongClick = {
@@ -463,8 +542,6 @@ fun FolderSongsDetailView(
                         },
                         onInsertNext = { onInsertNext(song) },
                         onAddToQueue = { onAddToQueue(song) },
-                        onMoveSongItem = { onTransferSongs(listOf(song), false) },
-                        onCopySongItem = { onTransferSongs(listOf(song), true) },
                         onDeleteSongItem = {
                             viewModel?.deleteSong(song)
                             Toast.makeText(context, "Song deleted", Toast.LENGTH_SHORT).show()
@@ -477,53 +554,82 @@ fun FolderSongsDetailView(
                 }
             }
 
-            item(key = "folder_detail_brand_footer") {
-                com.kexora.soniclet.ui.components.common.MadeInIndiaFooter()
+            item(
+                key = "folder_detail_brand_footer",
+                contentType = "brand_footer"
+            ) {
+                MadeInIndiaFooter()
             }
         }
     }
 }
 
 @Composable
-private fun EmptyFolderDetailState(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    description: String
+private fun FolderInlineFilterBar(
+    query: String,
+    placeholder: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(17.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
         Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
-            contentAlignment = Alignment.Center
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(32.dp),
-                tint = MaterialTheme.colorScheme.primary
+            if (query.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("folder_inline_filter_input")
             )
         }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            lineHeight = 18.sp
-        )
+        if (query.isNotEmpty()) {
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .clickable { onQueryChange("") }
+                    .testTag("folder_inline_filter_clear"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Clear filter",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
     }
 }

@@ -2736,55 +2736,38 @@ internal class MediaRepository(
         includeSystemHiddenInLibrary: Boolean
     ): List<FolderInfo> = withContext(Dispatchers.IO) {
         val folderMap = mutableMapOf<String, Pair<String, Int>>()
+        val excludedSongIds = prefs.getStringSet("excluded_songs", emptySet())
+            ?.mapNotNull { it.toLongOrNull() }
+            ?.toSet()
+            ?: emptySet()
         val allSongs = songDao.getAllSongsSync()
 
         allSongs.forEach { song ->
-            val current = folderMap[song.folderPath]
+            if (song.duration <= 0L || song.id in excludedSongIds) return@forEach
+            val cleanPath = song.folderPath.trimEnd('/')
+            if (cleanPath.isBlank()) return@forEach
+            val displayName = song.folderName.ifBlank { File(cleanPath).name.ifBlank { "Storage" } }
+            val current = folderMap[cleanPath]
             if (current == null) {
-                folderMap[song.folderPath] = Pair(song.folderName, 1)
+                folderMap[cleanPath] = Pair(displayName, 1)
             } else {
-                folderMap[song.folderPath] = Pair(song.folderName, current.second + 1)
+                folderMap[cleanPath] = Pair(current.first, current.second + 1)
             }
         }
 
-        val trackedCustom = prefs.getStringSet("tracked_custom_folders", emptySet()) ?: emptySet()
-        trackedCustom.forEach { path ->
-            if (!folderMap.containsKey(path)) {
-                val dir = File(path)
-                if (dir.exists() && dir.isDirectory) {
-                    val count = allSongs.count { it.folderPath == path || it.folderPath.startsWith(path) }
-                    folderMap[path] = Pair(dir.name, count)
-                }
-            }
-        }
-
-        if (includeSystemHiddenInLibrary) {
-            try {
-                val db = com.kexora.soniclet.database.DatabaseProvider.getDatabase(context)
-                val hiddenFolders = db.systemHiddenDao().getFoldersSync()
-                hiddenFolders.forEach { hf ->
-                    if (!folderMap.containsKey(hf.path) && hf.audioCount > 0) {
-                        folderMap[hf.path] = Pair(hf.name, hf.audioCount)
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-
-        folderMap.map { (path, nameAndCount) ->
-            val cleanPath = path.trimEnd('/')
+        folderMap.mapNotNull { (cleanPath, nameAndCount) ->
+            if (nameAndCount.second <= 0) return@mapNotNull null
             val isFolderExcluded = excludedFolderPaths.any { excludedPath ->
                 val cleanExcluded = excludedPath.trimEnd('/')
                 cleanPath == cleanExcluded || cleanPath.startsWith("$cleanExcluded/")
             }
             FolderInfo(
-                path = path,
+                path = cleanPath,
                 name = nameAndCount.first,
                 songCount = nameAndCount.second,
                 isExcluded = isFolderExcluded
             )
-        }.sortedBy { it.name.lowercase() }
+        }.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
     }
 
     suspend fun updateSongMetadata(

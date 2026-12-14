@@ -278,7 +278,7 @@ class MusicPlaybackService : Service() {
         }
 
         fun stopRadioForeground(context: Context) {
-            if (instance?.isRadioForegroundActive != true) return
+            if (instance == null) return
             val intent = Intent(context, MusicPlaybackService::class.java).apply {
                 action = ACTION_STOP_RADIO_FOREGROUND
             }
@@ -301,7 +301,11 @@ class MusicPlaybackService : Service() {
         if (action == ACTION_START_RADIO_FOREGROUND) {
             val title = intent.getStringExtra(EXTRA_RADIO_TITLE).orEmpty()
             try {
-                val notification = MediaNotificationManager.lastNotification ?: buildRadioNotification(title)
+                val notification = if (isRadioForegroundActive && MediaNotificationManager.lastNotification != null) {
+                    MediaNotificationManager.lastNotification!!
+                } else {
+                    buildRadioNotification(title)
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     startForeground(
                         MediaNotificationManager.NOTIFICATION_ID,

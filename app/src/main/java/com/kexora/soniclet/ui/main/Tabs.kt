@@ -240,7 +240,10 @@ fun RenderLibraryTab(
                 manualFolderUris = uiState.manualFolderUris,
                 onAddMissingFolder = { uri -> viewModel.addManualFolder(uri) },
                 onPlayFolder = { folderPath, title ->
-                    val songs = uiState.songList.filter { it.folderPath == folderPath }
+                    val cleanTarget = folderPath.trimEnd('/')
+                    val songs = uiState.songList.filter {
+                        it.duration > 0L && it.folderPath.trimEnd('/') == cleanTarget
+                    }
                     if (songs.isNotEmpty()) {
                         viewModel.playQueue(songs, 0, "Folder: $title")
                     }

@@ -22,11 +22,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,7 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.kexora.soniclet.database.Playlist
 import com.kexora.soniclet.database.Song
 import com.kexora.soniclet.ui.components.player.FallbackAlbumArt
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
@@ -92,59 +95,77 @@ fun PlaylistDetails(
 
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
+    val density = LocalDensity.current
+    val collapseRangePx = remember(density) { with(density) { 180.dp.toPx() } }
 
-    val scrollOffset by remember(isGridMode) {
+    // Keep state inside a State<Float> read ONLY inside graphicsLayer/drawBehind lambdas
+    // so scrolling never triggers recomposition of PlaylistDetails, header, or track rows.
+    val collapseProgressState = remember(isGridMode, collapseRangePx) {
         derivedStateOf {
-            if (isGridMode) {
-                if (gridState.firstVisibleItemIndex > 0) 350f
-                else gridState.firstVisibleItemScrollOffset.toFloat()
-            } else {
-                if (listState.firstVisibleItemIndex > 0) 350f
-                else listState.firstVisibleItemScrollOffset.toFloat()
-            }
+            val index = if (isGridMode) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex
+            val offset = if (isGridMode) gridState.firstVisibleItemScrollOffset else listState.firstVisibleItemScrollOffset
+            if (index > 0) 1f else (offset / collapseRangePx).coerceIn(0f, 1f)
         }
     }
-
-    val collapseFraction by remember {
-        derivedStateOf { (scrollOffset / 200f).coerceIn(0f, 1f) }
-    }
-
-    val topBarTitleAlpha by remember {
-        derivedStateOf { (collapseFraction * 2.5f - 1.2f).coerceIn(0f, 1f) }
+    val collapseProgressProvider: () -> Float = remember(collapseProgressState) {
+        { collapseProgressState.value }
     }
 
     val context = LocalContext.current
-    val bottomPadding = LocalPlayerBottomPadding.current + 8.dp
+    val bottomPadding = LocalPlayerBottomPadding.current + 12.dp
+    val topBarSurfaceColor = MaterialTheme.colorScheme.surface
+    val topBarContentColor = MaterialTheme.colorScheme.onSurface
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Transparent)
     ) {
-        // Top Navigation Bar
+        // Top Navigation Bar (pure GPU draw/layer transitions, zero per-pixel recomposition)
         Row(
             modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    val p = collapseProgressProvider()
+                    val titleAlpha = ((p - 0.55f) / 0.35f).coerceIn(0f, 1f)
+                    if (titleAlpha > 0.001f) {
+                        drawRect(color = topBarSurfaceColor.copy(alpha = titleAlpha * 0.96f))
+                    }
+                }
                 .statusBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 8.dp)
-                .fillMaxWidth(),
+                .padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = topBarContentColor
+                )
             }
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = topBarContentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .graphicsLayer { alpha = topBarTitleAlpha }
+                    .graphicsLayer {
+                        val p = collapseProgressProvider()
+                        val titleAlpha = ((p - 0.55f) / 0.35f).coerceIn(0f, 1f)
+                        alpha = titleAlpha
+                        translationY = (1f - titleAlpha) * 14f
+                    }
             )
             if (!isSmart) {
                 IconButton(onClick = { showMenu = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Menu")
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Menu",
+                        tint = topBarContentColor
+                    )
                 }
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                     DropdownMenuItem(
@@ -223,7 +244,8 @@ fun PlaylistDetails(
                     ) {
                         item(
                             span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
-                            key = "playlist_header"
+                            key = "playlist_header",
+                            contentType = "playlist_header"
                         ) {
                             PlaylistDetailHeader(
                                 title = title,
@@ -233,13 +255,17 @@ fun PlaylistDetails(
                                 smartIcon = smartIcon,
                                 songs = songs,
                                 filteredSongs = filteredSongs,
-                                collapseFraction = collapseFraction,
+                                collapseProgress = collapseProgressProvider,
                                 onPlayQueue = onPlayQueue
                             )
                         }
 
                         if (searchQuery.isNotBlank()) {
-                            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            item(
+                                span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
+                                key = "search_matches_grid",
+                                contentType = "search_matches_header"
+                            ) {
                                 Text(
                                     text = "Matches: ${filteredSongs.size}",
                                     style = MaterialTheme.typography.labelMedium,
@@ -248,7 +274,11 @@ fun PlaylistDetails(
                                 )
                             }
                         }
-                        items(filteredSongs.size, key = { filteredSongs[it].id }) { index ->
+                        items(
+                            count = filteredSongs.size,
+                            key = { filteredSongs[it].id },
+                            contentType = { "song_row" }
+                        ) { index ->
                             val song = filteredSongs[index]
                             GeometricTrackGridItem(
                                 song = song,
@@ -261,7 +291,8 @@ fun PlaylistDetails(
 
                         item(
                             span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
-                            key = "playlist_detail_grid_brand_footer"
+                            key = "playlist_detail_grid_brand_footer",
+                            contentType = "brand_footer"
                         ) {
                             com.kexora.soniclet.ui.components.common.MadeInIndiaFooter()
                         }
@@ -275,7 +306,10 @@ fun PlaylistDetails(
                         contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottomPadding),
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        item(key = "playlist_header") {
+                        item(
+                            key = "playlist_header",
+                            contentType = "playlist_header"
+                        ) {
                             PlaylistDetailHeader(
                                 title = title,
                                 songsCount = songs.size,
@@ -284,13 +318,16 @@ fun PlaylistDetails(
                                 smartIcon = smartIcon,
                                 songs = songs,
                                 filteredSongs = filteredSongs,
-                                collapseFraction = collapseFraction,
+                                collapseProgress = collapseProgressProvider,
                                 onPlayQueue = onPlayQueue
                             )
                         }
 
                         if (searchQuery.isNotBlank()) {
-                            item {
+                            item(
+                                key = "search_matches_list",
+                                contentType = "search_matches_header"
+                            ) {
                                 Text(
                                     text = "Matches: ${filteredSongs.size}",
                                     style = MaterialTheme.typography.labelMedium,
@@ -299,7 +336,11 @@ fun PlaylistDetails(
                                 )
                             }
                         }
-                        itemsIndexed(filteredSongs, key = { _, song -> song.id }) { index, song ->
+                        itemsIndexed(
+                            items = filteredSongs,
+                            key = { _, song -> song.id },
+                            contentType = { _, _ -> "song_row" }
+                        ) { index, song ->
                             val isSelected = selectedSongIds.contains(song.id)
                             GeometricTrackItem(
                                 song = song,
@@ -319,7 +360,10 @@ fun PlaylistDetails(
                             )
                         }
 
-                        item(key = "playlist_detail_list_brand_footer") {
+                        item(
+                            key = "playlist_detail_list_brand_footer",
+                            contentType = "brand_footer"
+                        ) {
                             com.kexora.soniclet.ui.components.common.MadeInIndiaFooter()
                         }
                     }
@@ -426,18 +470,26 @@ fun GeometricTrackItem(
             Box(
                 modifier = Modifier.size(48.dp).clip(CircleShape)
             ) {
-                if (song.albumArtUri != null) {
-                    SubcomposeAsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(song.albumArtUri)
-                            .crossfade(true)
-                            .build(),
+                val artUri = song.albumArtUri
+                if (artUri != null) {
+                    var hasLoaded by remember(song.id, artUri) { mutableStateOf(false) }
+                    val imageRequest = remember(context, song.id, artUri) {
+                        ImageRequest.Builder(context)
+                            .data(artUri)
+                            .size(144)
+                            .crossfade(false)
+                            .build()
+                    }
+                    if (!hasLoaded) {
+                        FallbackAlbumArt(title = song.title, modifier = Modifier.fillMaxSize())
+                    }
+                    AsyncImage(
+                        model = imageRequest,
                         contentDescription = "Album art",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
-                        error = {
-                            FallbackAlbumArt(title = song.title, modifier = Modifier.fillMaxSize())
-                        }
+                        onSuccess = { hasLoaded = true },
+                        onError = { hasLoaded = false }
                     )
                 } else {
                     FallbackAlbumArt(title = song.title, modifier = Modifier.fillMaxSize())
@@ -626,25 +678,33 @@ fun GeometricTrackGridItem(
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = CircleShape,
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isCurrentPlaying) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
         )
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.aspectRatio(1f).fillMaxWidth()) {
-                if (song.albumArtUri != null) {
-                    SubcomposeAsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(song.albumArtUri)
-                            .crossfade(true)
-                            .build(),
+                val artUri = song.albumArtUri
+                if (artUri != null) {
+                    var hasLoaded by remember(song.id, artUri) { mutableStateOf(false) }
+                    val imageRequest = remember(context, song.id, artUri) {
+                        ImageRequest.Builder(context)
+                            .data(artUri)
+                            .size(240)
+                            .crossfade(false)
+                            .build()
+                    }
+                    if (!hasLoaded) {
+                        FallbackAlbumArt(title = song.title, modifier = Modifier.fillMaxSize())
+                    }
+                    AsyncImage(
+                        model = imageRequest,
                         contentDescription = "Album art",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
-                        error = {
-                            FallbackAlbumArt(title = song.title, modifier = Modifier.fillMaxSize())
-                        }
+                        onSuccess = { hasLoaded = true },
+                        onError = { hasLoaded = false }
                     )
                 } else {
                     FallbackAlbumArt(title = song.title, modifier = Modifier.fillMaxSize())
@@ -719,32 +779,32 @@ private fun PlaylistDetailHeader(
     smartIcon: ImageVector?,
     songs: List<Song>,
     filteredSongs: List<Song>,
-    collapseFraction: Float,
+    collapseProgress: () -> Float,
     onPlayQueue: (List<Song>, Int, String) -> Unit
 ) {
-    val artworkScale = (1f - collapseFraction * 0.45f).coerceIn(0.55f, 1f)
-    val artworkAlpha = (1f - collapseFraction * 1.25f).coerceIn(0f, 1f)
-    val artworkSize = (135 * artworkScale).dp
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Hero Dynamic Artwork with smooth scroll scaling & fading
+        // Hero Dynamic Artwork: 100% constant layout height (144.dp), pure GPU scroll transform
         Box(
             modifier = Modifier
-                .size(artworkSize)
+                .size(144.dp)
                 .graphicsLayer {
-                    scaleX = artworkScale
-                    scaleY = artworkScale
-                    alpha = artworkAlpha
+                    val p = collapseProgress()
+                    val scale = 1f - p * 0.18f
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = p * 28f
+                    alpha = (1f - p * 1.15f).coerceIn(0f, 1f)
+                    transformOrigin = TransformOrigin(0.5f, 1f)
                 }
                 .shadow(
-                    elevation = (14 * (1f - collapseFraction)).dp,
+                    elevation = 8.dp,
                     shape = RoundedCornerShape(22.dp),
-                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                 )
                 .clip(RoundedCornerShape(22.dp))
         ) {
@@ -755,48 +815,48 @@ private fun PlaylistDetailHeader(
             )
         }
 
-        if (collapseFraction < 0.85f) {
-            Spacer(modifier = Modifier.height((12 * (1f - collapseFraction)).dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-            // Title & Subtitle Badge
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.graphicsLayer {
-                    alpha = (1f - collapseFraction * 1.5f).coerceIn(0f, 1f)
-                }
+        // Title & Subtitle Badge: constant layout bounds, smooth GPU fade & drift
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.graphicsLayer {
+                val p = collapseProgress()
+                alpha = (1f - p * 1.6f).coerceIn(0f, 1f)
+                translationY = -p * 12f
+            }
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
             ) {
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp
+                    text = "$songsCount tracks${if (totalDurationMs > 0) " • $totalDurationStr" else ""}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.5.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.5.dp)
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                ) {
-                    Text(
-                        text = "$songsCount tracks${if (totalDurationMs > 0) " • $totalDurationStr" else ""}",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp
-                        ),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.5.dp)
-                    )
-                }
             }
-
-            Spacer(modifier = Modifier.height((12 * (1f - collapseFraction)).dp))
         }
 
-        // Clean Action Bar
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Clean Action Bar (scrolls naturally with the list with zero jumping)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
@@ -827,6 +887,7 @@ private fun PlaylistDetailHeader(
                 Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", modifier = Modifier.size(19.dp))
             }
         }
+
         Spacer(modifier = Modifier.height(10.dp))
     }
 }

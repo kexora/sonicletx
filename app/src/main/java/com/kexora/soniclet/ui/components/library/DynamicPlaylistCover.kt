@@ -3,18 +3,20 @@ package com.kexora.soniclet.ui.components.library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
-import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.kexora.soniclet.database.Song
 import com.kexora.soniclet.ui.components.player.FallbackAlbumArt
@@ -23,7 +25,7 @@ import com.kexora.soniclet.ui.components.player.FallbackAlbumArt
 fun DynamicPlaylistCover(
     songs: List<Song>,
     modifier: Modifier = Modifier,
-    defaultIcon: ImageVector = Icons.Default.QueueMusic
+    defaultIcon: ImageVector = Icons.AutoMirrored.Filled.QueueMusic
 ) {
     val topSongs = remember(songs) {
         val withArt = songs.filter { it.albumArtUri != null }
@@ -80,19 +82,29 @@ fun DynamicPlaylistCover(
 @Composable
 private fun CoverImage(song: Song, modifier: Modifier) {
     val context = LocalContext.current
-    if (song.albumArtUri != null) {
-        SubcomposeAsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(song.albumArtUri)
-                .crossfade(true)
-                .build(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier,
-            error = {
+    val artUri = song.albumArtUri
+    if (artUri != null) {
+        var hasLoaded by remember(song.id, artUri) { mutableStateOf(false) }
+        val request = remember(context, song.id, artUri) {
+            ImageRequest.Builder(context)
+                .data(artUri)
+                .size(240)
+                .crossfade(false)
+                .build()
+        }
+        Box(modifier = modifier) {
+            if (!hasLoaded) {
                 FallbackAlbumArt(title = song.title, modifier = Modifier.fillMaxSize())
             }
-        )
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onSuccess = { hasLoaded = true },
+                onError = { hasLoaded = false },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     } else {
         FallbackAlbumArt(title = song.title, modifier = modifier)
     }
